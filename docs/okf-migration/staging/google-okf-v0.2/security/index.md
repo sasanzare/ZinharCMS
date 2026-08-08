@@ -12,5 +12,5 @@
 * [Storage and file security](storage-and-file-security.md) - upload, artifact, path, lifecycle, and cleanup controls.
 * [Security posture and risks](security-posture-and-risks.md) - implemented hardening and unresolved operational security boundaries.
 
-Deferred security targets are recorded in the Phase 3 construction status
-matrix; no deferred Concept links are created in this index.
+Remaining security targets are recorded in the Phase 7 construction status and
+coverage reports; no placeholder Concept links are created in this index.

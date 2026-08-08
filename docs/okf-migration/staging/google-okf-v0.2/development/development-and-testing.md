@@ -35,4 +35,4 @@ These workflow definitions are repository evidence of CI gates, not proof of a
 successful deployment or of every external environment. Support-version,
 contribution/check, and long-term development ownership decisions remain open.
 
-The runtime and package boundaries are described in [backend runtime](/backend/backend-runtime.md) and [admin application](/frontend/admin-application.md).
+The runtime and package boundaries are described in [backend runtime](/backend/backend-runtime.md) and [admin application](/frontend/admin-application.md). Detailed validation surfaces are in [backend validation](/backend/backend-validation.md) and [frontend quality and testing](/frontend/frontend-quality-and-testing.md).

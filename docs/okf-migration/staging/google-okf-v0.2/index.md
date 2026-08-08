@@ -4,9 +4,10 @@ okf_version: "0.2"
 
 # ZinharCMS Google OKF v0.2 staging bundle
 
-This isolated, non-canonical bundle contains the Phase 3 foundation Concepts
-that can be constructed directly from current repository evidence. It is not
-the active `/okf/` bundle and does not authorize cutover or legacy changes.
+This isolated, non-canonical bundle contains the regenerated Concepts that can
+be constructed directly from current repository evidence through Phase 7. It
+is not the active `/okf/` bundle and does not authorize cutover or legacy
+changes.
 
 ## Domains
 
@@ -25,8 +26,9 @@ the active `/okf/` bundle and does not authorize cutover or legacy changes.
 
 ## Staging boundary
 
-The constructed slice is limited to 19 source-backed Concepts and the
-navigation indexes required by the Phase 2 design. Deferred targets are
-recorded in the Phase 3 construction reports; they are not represented by
-placeholder Concept links here. The legacy `okf/` and `okf-bootstrap/` trees
-remain untouched.
+The current staging slice contains 42 source-backed Concepts and the
+navigation indexes required by the migration design. Twelve catalog targets
+remain outside construction because they are owner-decision or historical
+preservation work; they are recorded in the Phase 7 reports rather than as
+placeholder Concept links. The legacy `okf/` and `okf-bootstrap/` trees remain
+untouched.

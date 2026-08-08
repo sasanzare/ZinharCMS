@@ -25,9 +25,11 @@ attachment, organization context, credential handling, refresh retry, and blob
 responses.
 
 The backend also exposes an OpenAPI JSON route and uses route annotations for
-generated documentation. The repository evidence supports an observed route
-inventory and selected annotations; it does not establish that the generated
-document is a complete, versioned, or compatibility-governed public contract.
+generated documentation. The detailed current registration inventory is in
+[route surface](/api/route-surface.md). The repository evidence supports an
+observed route inventory and selected annotations; it does not establish that
+the generated document is a complete, versioned, or compatibility-governed
+public contract.
 
 Error responses use a JSON error/message shape at the application boundary,
 with generic client-facing text for internal failures. Exact compatibility,

@@ -73,7 +73,9 @@ webhook, media, Marketplace, and quota queries. This is a layered control
 model; the evidence does not justify claiming that every table or every live
 deployment is protected identically.
 
-The migration files are source chronology and SQLx input. They do not prove
+The [schema and migrations](/database/schema-and-migrations.md) Concept
+summarizes the ordered schema contract; the migration files remain the source
+chronology and SQLx input. They do not prove
 which migration version is applied in a deployed database. The repository test
 matrix contains cross-tenant visibility, update, delete, insert, context
 cleanup, and non-superuser assertions, but a live test result is not claimed by

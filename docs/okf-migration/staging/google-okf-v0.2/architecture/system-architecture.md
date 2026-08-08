@@ -64,4 +64,4 @@ flowchart TB
 These diagrams intentionally omit deployment topology and external providers;
 the repository evidence is not sufficient to claim those details.
 
-The request-path split is described in [runtime and request boundaries](/architecture/runtime-and-request-boundaries.md), and the process/module view is expanded in [backend runtime](/backend/backend-runtime.md).
+The request-path split is described in [runtime and request boundaries](/architecture/runtime-and-request-boundaries.md), the current decision rationale is in [architecture decision records](/architecture/architecture-decision-records.md), and the process/module view is expanded in [backend runtime](/backend/backend-runtime.md).

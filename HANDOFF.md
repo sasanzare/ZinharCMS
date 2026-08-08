@@ -10,17 +10,17 @@
 - **Repository:** ZinharCMS
 - **Current branch:** `security/security-audit-fixes`
 - **Base branch:** `main`; current branch tracks `origin/security/security-audit-fixes`
-- **Latest relevant commit:** `eb050a0010ccd721446f5d2ac4de4863679a9564` docs(okf): complete Google OKF v0.2 Phase 5 migration
-- **Working tree:** Phase 6 adds the isolated staging Concept, one development index update, one staging-log update, five Phase 6 artifacts, and this handoff checkpoint; final validation passed and no staged paths are present
+- **Latest relevant commit:** `b68a4b8326b45fd4094e1f5c763af7de16933d63` docs(okf): complete Google OKF v0.2 Phase 6 migration
+- **Working tree:** Phase 7 adds eleven regenerated staging Concepts, twelve staging-index updates, five existing-Concept/relationship updates, the staging log, Phase 7 migration artifacts, and this handoff checkpoint; no staged paths are present
 - **Current version:** `3.0.0` across root, frontend, backend, lockfile, Marketplace runtime, and dashboard release sources
-- **Current phase:** Google OKF Migration Phase 6 — Operations, Delivery, Development & Governance Knowledge Migration
-- **Current subphase:** Phase 6 construction, semantic reconciliation, staging validation, legacy-safety validation, and checkpoint documentation are complete.
-- **Overall status:** Phase 6 is complete for the merge-based operations, delivery, development, governance, and documentation-maintenance boundary. The working tree contains only Phase 6 migration artifacts, the isolated staging Concept/index/log changes, and this handoff; no paths are staged. No legacy conversion/deletion, application change, dependency change, commit, push, reset, clean, stash, or history rewrite was performed.
+- **Current phase:** Google OKF Migration Phase 7 — Regenerated Knowledge Reconstruction
+- **Current subphase:** Phase 7 reconstruction, evidence/coverage reconciliation, staging validation, legacy-safety validation, and final handoff recording are complete.
+- **Overall status:** Phase 7 is complete for the eleven regenerated current-state targets. The working tree contains only Phase 7 migration artifacts, isolated staging Concepts/index/log changes, and this handoff; no paths are staged. No legacy conversion/deletion, application change, dependency change, commit, push, reset, clean, stash, or history rewrite was performed.
 
-> **Google OKF Migration Phase 6 safety override (2026-08-08):** This is the
-> active continuation checkpoint for the migration task and supersedes older
+> **Google OKF Migration Phase 7 safety override (2026-08-08):** This is the
+> active Phase 7 continuation checkpoint for the migration task and supersedes older
 > OKF phase next-action text below. The existing `okf/` and `okf-bootstrap/`
-> trees remain legacy material and are untouched. The Phase 6 staging bundle is
+> trees remain legacy material and are untouched. The Phase 7 staging bundle is
 > non-canonical. Do not delete, rename, rewrite, convert, replace, cut over,
 > stage, commit, push, reset, clean, stash, or deploy without explicit owner
 > authorization.
@@ -407,6 +407,42 @@
 - **Exact Next Action:** `Phase 7 — Regenerated Knowledge Reconstruction` may
   begin only as a separately authorized phase; preserve the legacy trees and
   canonical cutover boundary.
+
+### Google OKF Migration Phase 7 Checkpoint (complete)
+
+- **Status:** `COMPLETE` for regenerated current-state knowledge
+  reconstruction. No canonical cutover, legacy conversion, or application
+  change was in scope.
+- **Branch:** `security/security-audit-fixes`.
+- **Starting HEAD:** `b68a4b8326b45fd4094e1f5c763af7de16933d63`.
+- **Initial worktree:** clean; no staged, modified, or untracked paths before
+  this Phase 7 checkpoint.
+- **Phase 6 staging baseline:** 31 Concepts, 13 indexes, one root log, 17
+  embedded Mermaid blocks, zero standalone `.mmd` files, 45 files, and 45/45
+  manifest hashes valid.
+- **Regeneration inventory:** `TARGET-003`, `TARGET-005`, `TARGET-009`,
+  `TARGET-013`, `TARGET-017`, `TARGET-019`, `TARGET-023`, `TARGET-024`,
+  `TARGET-035`, `TARGET-041`, and `TARGET-042`.
+- **Eligibility:** all eleven targets were independently reassessed as
+  `PHASE7_REGENERATE`; unresolved owner questions affect bounded secondary
+  details and are not promoted to implementation facts.
+- **Official baseline:** the current Google specification was re-read and
+  remains Open Knowledge Format v0.2.
+- **Final staging result:** 42 Concepts, 13 indexes, one root log, 24 embedded
+  Mermaid blocks, zero standalone `.mmd` files, and 56 staging files. Eleven
+  new target Concepts were created; five existing Concepts were minimally
+  updated for current relationships/current staging wording; twelve indexes
+  and the staging log were updated. Evidence verification contains 52
+  records; primary legacy coverage reconciliation contains 35 rows.
+- **Mistakes log:** Reviewed the relevant route/OKF entries and appended one
+  reusable lesson after correcting a route-method inventory mismatch.
+- **Remaining target state:** `DEFERRED_REGENERATE=0`,
+  `BLOCKED_OWNER_DECISION=7`, and `HISTORICAL_DEFERRED=5`. The current-state
+  construction layer contains 42 targets.
+- **Exact Next Action:** preserve this completed Phase 7 checkpoint and leave
+  the staging bundle non-canonical. Recommended next phase is
+  `Phase 8 — Historical Preservation & Owner-Decision Resolution Boundary`;
+  do not start it in this checkpoint.
 
 > **Security Audit Phase 4 override (2026-07-28):** This completed checkpoint
 > supersedes earlier Phase 1-3 and product-phase exact-next-action text for the

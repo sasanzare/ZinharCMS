@@ -34,6 +34,6 @@ integration.
 This Concept records repository-visible scope only. It does not assert a
 production deployment, provider configuration, backup policy, observability
 ownership, or an owner-approved terminology glossary. Those questions remain
-outside the Phase 3 foundation.
+outside the current staging boundary.
 
 The runtime composition is described in [system architecture](/architecture/system-architecture.md), and current delivery and security boundaries are described in [runtime and request boundaries](/architecture/runtime-and-request-boundaries.md) and [authentication and sessions](/security/authentication-and-sessions.md).

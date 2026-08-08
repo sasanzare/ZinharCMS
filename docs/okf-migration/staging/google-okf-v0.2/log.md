@@ -2,6 +2,22 @@
 
 ## 2026-08-08
 
+* **Phase 7 reconstruction:** Regenerated the 11 exact `DEFERRED_REGENERATE`
+  targets from current repository evidence: project evidence/navigation and
+  lineage, architecture decisions, backend/frontend validation, API route
+  surface, database schema and entities, media storage, local/reference
+  topology, and CI/release gates.
+* **Evidence boundary:** Recorded current source, migration, test, executable
+  configuration, Docker, CI, and release evidence while preserving stale,
+  unverified production, owner-decision, and historical claims as explicit
+  limitations rather than current facts.
+* **Navigation:** Added the regenerated Concepts to their domain indexes and
+  linked only the minimum affected existing Concepts. The staging bundle
+  remains non-canonical; legacy trees and application/runtime files are
+  untouched.
+
+## 2026-08-08
+
 * **Construction:** Added the documentation-maintenance Concept from current repository instructions, migration policies, CI boundaries, and release/operations evidence; ownership, contribution, and artifact-retention decisions remain explicit.
 
 ## 2026-08-07

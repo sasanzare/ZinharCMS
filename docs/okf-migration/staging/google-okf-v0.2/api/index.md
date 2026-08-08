@@ -9,6 +9,7 @@
 
 * [Public delivery and webhooks contract](public-delivery-and-webhooks-contract.md) - published delivery, cache, and organization-scoped webhook boundaries.
 * [Marketplace and extension contracts](marketplace-and-extension-contracts.md) - Marketplace, runtime-adapter, and built-in plugin route families.
+* [Route surface](route-surface.md) - current route registrations, middleware boundaries, and generated OpenAPI view.
 
-Deferred API targets are recorded in the Phase 3 construction status matrix;
-no deferred Concept links are created in this index.
+Remaining API targets are recorded in the Phase 7 construction status and
+coverage reports; no placeholder links are created.
