@@ -1,5 +1,12 @@
 # Directory Update Log
 
+## 2026-08-09
+
+* **Phase 9 owner-decision application:** Applied the authoritative-evidence
+  gate to the Phase 8 decision package. No qualifying owner, environment,
+  provider, or policy resolution was found, so all seven blocked target
+  responsibilities remain open and canonical cutover readiness remains blocked.
+
 ## 2026-08-08
 
 * **Phase 8 historical preservation:** Added five stable `Historical Record`

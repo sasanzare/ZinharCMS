@@ -1,5 +1,52 @@
 # Project Handoff
 
+## Active Google OKF Migration Phase 9 Checkpoint
+
+- Last updated: 2026-08-09 (Europe/London).
+- Objective: apply only authoritative owner, policy, provider, and
+  environment resolutions to the seven Phase 8 blocked targets and determine
+  cutover readiness.
+- Git baseline: branch security/security-audit-fixes; starting and current HEAD
+  d9efdc2584b8bc3df66ef049f46bbc0671fab776; working tree was clean at start.
+- Current implementation: nine Phase 9 migration artifacts were created under
+  docs/okf-migration, the staging root log received one semantic entry, and no
+  Concept, target index, legacy tree, application, database, dependency, CI,
+  runtime, or deployment file was changed.
+- Decision result: the 25 Phase 8 decision records remain OPEN; no qualifying
+  Phase 9 resolution evidence was found; GOV-08-CUTOVER remains OPEN.
+- Construction result: no Phase 9 target was buildable. The seven blocked
+  target paths remain unbuilt; the 54-target status ledger is complete.
+- Safety boundary: okf/, okf-bootstrap/, and okf/index.yaml remain untouched.
+  No reference was redirected, no cutover or deletion was executed, and no
+  Git stage, commit, push, reset, clean, stash, or history rewrite was run.
+- Validation: FINAL_VALIDATION=PASS. The post-log staging snapshot has 61
+  files, 47 Concepts, 13 indexes, one log, 24 Mermaid blocks, zero standalone
+  Mermaid files, 228 immutable source entries, and 185 checked internal links.
+  The 61 Phase 9 manifest hashes match; the 25 decision rows and 54 target
+  rows reconcile; no blocked target path was built; git diff --check passes;
+  and no path is staged.
+- Documentation state: OKF staging was updated only through the semantic root
+  log entry; no existing Concept or index required a content change because
+  no resolution passed the evidence gate. The Phase 9 reports, ledgers,
+  readiness files, design-only legacy/reference plans, and build manifest are
+  under docs/okf-migration.
+- Files created: PHASE_09_OWNER_DECISION_APPLICATION_AND_READINESS.md,
+  PHASE_09_OWNER_DECISION_APPLICATION.md,
+  PHASE_09_TARGET_RESOLUTION_LEDGER.md, PHASE_09_DECISION_EVIDENCE.md,
+  PHASE_09_CONSTRUCTION_STATUS.md, PHASE_09_CUTOVER_READINESS.md,
+  PHASE_09_LEGACY_REMOVAL_MANIFEST.md, PHASE_09_CANONICAL_REFERENCE_PLAN.md,
+  and PHASE_09_BUILD_MANIFEST.json.
+- Files modified: HANDOFF.md and
+  docs/okf-migration/staging/google-okf-v0.2/log.md. No other tracked
+  application or canonical legacy path was modified.
+- Mistakes log: Relevant entries in D:\All projects\Mistakes\mistakes.md were
+  reviewed; no new reusable lesson was identified.
+- Exact Next Action: obtain authoritative records for the unresolved decision
+  IDs and an explicit GOV-08-CUTOVER Option A or Option B decision. Re-run the
+  Phase 9 resolution gate before building any of the seven blocked Concepts;
+  do not perform canonical cutover or legacy removal until every readiness
+  gate is approved.
+
 > Persistent recovery and continuation document for Codex and human developers.
 > The repository and Git state are the source of truth when this document becomes stale.
 
