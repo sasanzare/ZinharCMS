@@ -26,9 +26,9 @@ changes.
 
 ## Staging boundary
 
-The current staging slice contains 42 source-backed Concepts and the
-navigation indexes required by the migration design. Twelve catalog targets
-remain outside construction because they are owner-decision or historical
-preservation work; they are recorded in the Phase 7 reports rather than as
-placeholder Concept links. The legacy `okf/` and `okf-bootstrap/` trees remain
-untouched.
+The current staging slice contains 47 constructed Concepts: 42 current-state
+Concepts and five explicitly historical `Historical Record` Concepts. Seven
+catalog targets remain outside construction because they require owner or
+environment decisions; they are represented by the Phase 8 decision package,
+not by placeholder Concept links. The legacy `okf/` and `okf-bootstrap/` trees
+remain untouched.

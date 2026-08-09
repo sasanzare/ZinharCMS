@@ -37,3 +37,8 @@ ownership, or an owner-approved terminology glossary. Those questions remain
 outside the current staging boundary.
 
 The runtime composition is described in [system architecture](/architecture/system-architecture.md), and current delivery and security boundaries are described in [runtime and request boundaries](/architecture/runtime-and-request-boundaries.md) and [authentication and sessions](/security/authentication-and-sessions.md).
+
+The Phase 8 staging slice contains 47 constructed Concepts: 42 current-state
+Concepts and five historical records under `/history/`. Seven catalog targets
+remain intentionally unbuilt behind the owner-decision boundary; this count is
+not evidence that those decisions have been resolved.

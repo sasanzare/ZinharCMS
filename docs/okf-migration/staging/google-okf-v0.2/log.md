@@ -2,6 +2,18 @@
 
 ## 2026-08-08
 
+* **Phase 8 historical preservation:** Added five stable `Historical Record`
+  Concepts for the Phase 0 baseline, Phase 1 preservation map, bootstrap audit
+  series, legacy conflict/completion record, and legacy structure/sequencing.
+  Each record states its snapshot boundary and links current replacements where
+  that relationship improves retrieval.
+* **Owner-decision boundary:** Kept all seven owner-blocked target Concepts
+  unbuilt and documented the 17 open NOCs, 15 UNKNOWN labels, atomic decision
+  questions, accepted resolution evidence, and cutover impact in the Phase 8
+  migration artifacts.
+
+## 2026-08-08
+
 * **Phase 7 reconstruction:** Regenerated the 11 exact `DEFERRED_REGENERATE`
   targets from current repository evidence: project evidence/navigation and
   lineage, architecture decisions, backend/frontend validation, API route

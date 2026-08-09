@@ -10,12 +10,12 @@
 - **Repository:** ZinharCMS
 - **Current branch:** `security/security-audit-fixes`
 - **Base branch:** `main`; current branch tracks `origin/security/security-audit-fixes`
-- **Latest relevant commit:** `b68a4b8326b45fd4094e1f5c763af7de16933d63` docs(okf): complete Google OKF v0.2 Phase 6 migration
-- **Working tree:** Phase 7 adds eleven regenerated staging Concepts, twelve staging-index updates, five existing-Concept/relationship updates, the staging log, Phase 7 migration artifacts, and this handoff checkpoint; no staged paths are present
+- **Latest relevant commit:** `b5329f3559822102168980a689203df71e1e0f01` docs(okf): complete Google OKF v0.2 Phase 7 regeneration
+- **Working tree:** Phase 8 adds five historical staging Concepts, history/navigation/log updates, seven Phase 8 migration artifacts, and this handoff checkpoint; no staged paths are present
 - **Current version:** `3.0.0` across root, frontend, backend, lockfile, Marketplace runtime, and dashboard release sources
-- **Current phase:** Google OKF Migration Phase 7 — Regenerated Knowledge Reconstruction
-- **Current subphase:** Phase 7 reconstruction, evidence/coverage reconciliation, staging validation, legacy-safety validation, and final handoff recording are complete.
-- **Overall status:** Phase 7 is complete for the eleven regenerated current-state targets. The working tree contains only Phase 7 migration artifacts, isolated staging Concepts/index/log changes, and this handoff; no paths are staged. No legacy conversion/deletion, application change, dependency change, commit, push, reset, clean, stash, or history rewrite was performed.
+- **Current phase:** Google OKF Migration Phase 8 — Historical Preservation & Owner-Decision Resolution Boundary
+- **Current subphase:** Historical target preservation, owner decision package construction, staging validation, legacy-safety validation, and final handoff recording are complete.
+- **Overall status:** Phase 8 is complete for the five historical targets and the owner-decision resolution boundary. The working tree contains only Phase 8 migration artifacts, isolated staging Concepts/index/log changes, and this handoff; no paths are staged. No legacy conversion/deletion, application change, dependency change, commit, push, reset, clean, stash, or history rewrite was performed.
 
 > **Google OKF Migration Phase 7 safety override (2026-08-08):** This is the
 > active Phase 7 continuation checkpoint for the migration task and supersedes older
@@ -24,6 +24,15 @@
 > non-canonical. Do not delete, rename, rewrite, convert, replace, cut over,
 > stage, commit, push, reset, clean, stash, or deploy without explicit owner
 > authorization.
+
+> **Google OKF Migration Phase 8 safety override (2026-08-08):** The active
+> Phase 8 scope is historical preservation and owner-decision boundary work in
+> `docs/okf-migration/staging/google-okf-v0.2/` plus Phase 8 migration reports.
+> Five historical Concepts are allowed to be constructed; the seven
+> owner-blocked targets remain unbuilt. Existing `okf/`, `okf-bootstrap/`, and
+> `okf/index.yaml` are untouched. Do not cut over, delete, rename, rewrite,
+> stage, commit, push, reset, clean, stash, deploy, or change application/runtime
+> files without explicit owner authorization.
 
 ### Google OKF Migration Phase 0 Checkpoint
 
@@ -3480,3 +3489,45 @@ After each meaningful milestone, update HANDOFF.md with the files changed, work 
   explicit authorization. Phase 8 should address audit logging, redaction,
   observability, alert ownership, scheduled lifecycle workers, dependency/
   container advisory gates, and upload/storage performance and chaos testing.
+
+### Google OKF Migration Phase 8 Checkpoint
+
+- **Last updated:** 2026-08-08 (Europe/London).
+- **Objective:** Preserve five evidence-backed historical responsibilities as
+  Google OKF v0.2 Concepts and establish a deterministic owner-decision
+  boundary for the seven unresolved targets.
+- **Repository state:** Branch `security/security-audit-fixes`; HEAD
+  `b5329f3559822102168980a689203df71e1e0f01`; no staged paths. Changes are
+  limited to `HANDOFF.md` and `docs/okf-migration/**`.
+- **Completed work:** Built TARGET-050 through TARGET-054 under the staging
+  `history/` directory; updated history/root navigation, the root log, and
+  Project Overview; created the historical ledger, owner decision package and
+  manifest, construction status, cutover readiness, Phase 8 report, and Build
+  Manifest. The seven owner-blocked targets remain unbuilt.
+- **Staging result:** 61 files, 47 Concepts, 13 indexes, one log, 24 embedded
+  Mermaid blocks, and zero standalone `.mmd` files. Phase 7's 56-file baseline
+  remains hash-identical for the carried files.
+- **Decision result:** 25 unique open decision records cover 17 open NOCs and
+  15 carried UNKNOWN labels; 14 UNKNOWN labels remain open after the
+  repository-resolved NOC-16/U-10 license record. Canonical cutover and legacy
+  deletion remain blocked.
+- **Validation result:** 61/61 staging SHA-256 hashes match; 47/47 Concepts
+  pass UTF-8/frontmatter/local metadata checks; 228 source entries are pinned
+  to immutable commits; 23 historical source paths resolve; internal links and
+  orphan checks are zero; all 54 target IDs occur once; owner-blocked staging
+  links are zero; `git diff --check` passes; `okf/index.yaml` matches its HEAD
+  blob hash.
+- **Database or migration state:** No application, database, migration,
+  dependency, CI, runtime, or configuration files were changed. No migration
+  was applied and no deployment or cutover occurred.
+- **Mistakes log:** Relevant entries in
+  `D:\All projects\Mistakes\mistakes.md` were reviewed; no new reusable lesson
+  required an entry for this phase.
+- **Known blocker:** Owner/environment/legal/business decisions and the
+  `GOV-08-CUTOVER` governance choice are not available. This is an intentional
+  phase boundary, not a validation failure.
+- **Exact Next Action:** **Phase 9 — Owner Decision Application & Cutover
+  Readiness**. Consume explicit accepted decisions/evidence, construct only
+  resolved blocked targets, revalidate all 54 targets, and decide whether
+  canonical cutover is authorized. Do not delete legacy trees before that
+  decision.
