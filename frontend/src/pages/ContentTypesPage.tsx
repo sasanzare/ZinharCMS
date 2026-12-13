@@ -2,6 +2,7 @@ import { FormEvent, useCallback, useEffect, useState } from "react";
 import { Edit3, Plus, Save, Search, Trash2, X } from "lucide-react";
 
 import { StatusBadge } from "../components/StatusBadge";
+import { makeContentTypeStarter, type ContentTypeStarter } from "../content-models/starters";
 import { fieldTypeKey, useI18n } from "../i18n";
 import { ApiError, api } from "../services/api";
 import type { ContentTypeResponse, FieldSchema, FieldType } from "../types/api";
@@ -51,6 +52,14 @@ export function ContentTypesPage() {
   }, [load]);
 
   const filtered = rows.filter((row) => `${row.name} ${row.slug}`.toLowerCase().includes(query.toLowerCase()));
+
+  function applyStarter(starter: ContentTypeStarter) {
+    if (draft.id || saving) return;
+    if (JSON.stringify(draft) !== JSON.stringify(createEmptyDraft()) &&
+        !window.confirm(t("contentTypes.starters.replaceDraft"))) return;
+    setError(null);
+    setDraft(makeContentTypeStarter(starter));
+  }
 
   function updateField(index: number, patch: Partial<FieldSchema>) {
     setDraft((current) => ({
@@ -119,6 +128,25 @@ export function ContentTypesPage() {
         </div>
 
         <form className="form-grid padded" onSubmit={handleSubmit}>
+          {!draft.id && (
+            <div className="field-builder" role="group" aria-labelledby="content-type-starters-title">
+              <strong id="content-type-starters-title">{t("contentTypes.starters.title")}</strong>
+              <p>{t("contentTypes.starters.description")}</p>
+              <div className="section-title-row">
+                {(["article", "documentation", "faq"] as const).map((starter) => (
+                  <button
+                    key={starter}
+                    className="secondary-button"
+                    type="button"
+                    disabled={saving}
+                    onClick={() => applyStarter(starter)}
+                  >
+                    {t(`contentTypes.starters.${starter}`)}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
           <label>
             {t("common.name")}
             <input value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} required />
