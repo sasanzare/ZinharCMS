@@ -3,16 +3,16 @@
 [![Backend CI](https://github.com/sasanzare/ZinharCMS/actions/workflows/backend-ci.yml/badge.svg)](https://github.com/sasanzare/ZinharCMS/actions/workflows/backend-ci.yml)
 [![Frontend CI](https://github.com/sasanzare/ZinharCMS/actions/workflows/frontend-ci.yml/badge.svg)](https://github.com/sasanzare/ZinharCMS/actions/workflows/frontend-ci.yml)
 
-ZinharCMS is a multi-tenant headless CMS and SaaS administration platform built
-with Rust, Axum, React, PostgreSQL, and Redis. It combines structured content,
-a visual page builder, public delivery APIs, organization management, billing,
-and a reviewed-product Marketplace in one repository.
+ZinharCMS is a multi-tenant headless CMS. Editors define content models, write
+entries and build pages in a React admin available in English and Persian
+(RTL). A Rust/Axum API serves published content as JSON to your website or
+app. Teams can also manage organizations, subscriptions and reviewed
+Marketplace extensions from the same workspace.
 
-The repository implementation includes the original CMS phases, the V2 SaaS
-track, and V3 Marketplace phases 0.1 through 15. The planned `v3.0.0`
-publication is a GitHub source-code release: it publishes the tracked source
-and documentation but does not deploy or enable a production environment.
-Production General Availability remains a separate operational decision.
+[Prerequisites](#prerequisites) · [Quick start](#quick-start) ·
+[Publish your first entry](#publish-your-first-entry) ·
+[Troubleshooting](#troubleshooting) · [Validation](#validation) ·
+[Documentation](#documentation)
 
 ## Release Status
 
@@ -21,9 +21,8 @@ Production General Availability remains a separate operational decision.
 | Core CMS | Implemented through the original Phase Seven scope |
 | V2 SaaS | Implemented through the Phase Ten GA-readiness scope |
 | V3 Marketplace | Implementation phases 0.1 through 15 complete |
-| V3 source release | Application version `3.0.0`; GitHub source tag `v3.0.0` |
-| V3 production deployment | Not part of the source release; requires separate target-environment validation and owner sign-off |
-| Application version | `3.0.0` across the root, backend, and frontend manifests |
+| V3 source release | [v3.0.0 on GitHub](https://github.com/sasanzare/ZinharCMS/releases/tag/v3.0.0) includes source and documentation for version `3.0.0` |
+| V3 production deployment | Requires separate target-environment validation and owner sign-off |
 | OKF knowledge base | Complete with documented open owner and operational questions |
 
 V3 source-release scope, deployment criteria, known limitations, support
@@ -68,8 +67,8 @@ expectations, and rollback conditions are defined in the
   version pinning, update, and rollback.
 - Permission snapshots, host-owned adapters, runtime authorization policy, and
   organization/global kill switches.
-- Free and paid one-time purchases, entitlements, full-refund revocation,
-  revenue ledger entries, and payout-provider onboarding.
+- Free purchases, one-time paid checkout with Stripe configured, entitlements,
+  full-refund revocation, revenue ledger entries and payout-provider onboarding.
 - Customer reviews, abuse reports, internal critical notifications, creator
   analytics, and global administration analytics.
 - Creator CLI commands, sample packages, security QA, performance baselines,
@@ -89,9 +88,9 @@ expectations, and rollback conditions are defined in the
 | Production-like images | Rust backend image and Nginx-hosted frontend image |
 | CI | Separate GitHub Actions workflows for backend and frontend validation |
 
-ZinharCMS is not implemented as independently deployed microservices. The
-backend owns API routing, business services, persistence access, migrations,
-and host-controlled extension adapters.
+The backend runs as one service. It owns routing, business logic, database
+migrations and extension adapters. The admin writes through authenticated
+routes. A separate set of public routes serves published entries and pages.
 
 See the [architecture guide](docs/ARCHITECTURE.md), the
 [architecture diagrams](docs/diagrams/README.md), and the
@@ -100,60 +99,131 @@ and evidence.
 
 ## Prerequisites
 
-- Git.
+- Git for cloning the repository.
 - Rust 1.96 with `cargo`, `rustfmt`, and `clippy`.
 - Node.js 24.x and npm 11.x. CI and both frontend container builds use Node.js
   24.
 - Docker with Docker Compose for the repository-provided local infrastructure.
-- PowerShell only when running the supplied release and readiness scripts.
+- PowerShell for the examples below and the supplied readiness scripts.
+
+Check the local toolchain before installing dependencies. The frontend
+[package manifest](frontend/package.json) specifies Node 24 and npm 11.
+
+```powershell
+git --version
+rustc --version
+cargo --version
+node --version
+npm --version
+docker compose version
+```
 
 See [Development Prerequisites](okf/development/prerequisites.md) for the
 evidence-backed version and environment matrix.
 
 ## Quick Start
 
-Clone the repository and create a local environment file:
+### 1. Prepare a local checkout
+
+For a new checkout, run the following in a parent directory. If you already
+have a checkout, open its root and skip the clone.
 
 ```powershell
 git clone https://github.com/sasanzare/ZinharCMS.git
 Set-Location ZinharCMS
-Copy-Item .env.example .env
 ```
 
-Review `.env` before starting services. The template is for local development;
-do not reuse development credentials or secret values in a deployed
-environment.
+For the exact release, add `--branch v3.0.0` to `git clone` before the URL.
+Run the remaining commands from the repository root. This setup creates a
+local configuration with a random signing secret only if `.env` is absent.
 
-Install frontend dependencies:
+> **Use an isolated development machine.** The API and Vite listen on all
+> interfaces, Compose publishes database ports, and an empty database gets
+> a development administrator. Keep this stack off public networks.
 
 ```powershell
-Set-Location frontend
-npm ci
-Set-Location ..
+if (-not (Test-Path -LiteralPath .env)) {
+    node -e "
+        const fs = require('node:fs')
+        const key = require('node:crypto').randomBytes(32).toString('hex')
+        const template = fs.readFileSync('.env.example', 'utf8')
+        const config = template.replace(/^JWT_SECRET=.*$/m, 'JWT_SECRET=' + key)
+        fs.writeFileSync('.env', config, { flag: 'wx' })
+    "
+}
+npm --prefix frontend ci
 ```
 
-Start PostgreSQL, Redis, and pgAdmin:
+Review the ignored root `.env` before starting the API. Use the
+[template](.env.example) for names and [backend configuration](backend/src/config.rs)
+for defaults. Leave Stripe and external email delivery unconfigured for this walkthrough.
+
+| Setting | What to check locally |
+| --- | --- |
+| `DATABASE_URL` | Required. Point it at the local `cms_dev` database on port `5432`. Startup applies migrations automatically. |
+| `REDIS_URL` | Use the local Redis instance on port `6379`. Readiness checks both data services. |
+| `JWT_SECRET` | Required. For an existing file, check that it contains a private, randomly generated value of at least 32 ASCII characters. |
+| `PORT` | The API listens on `8080` by default. |
+| `CORS_ORIGIN`, `APP_BASE_URL` | Match the UI origin, normally `http://localhost:5173`. |
+| `UPLOAD_DIR` | The default `./uploads` must be writable and persists separately from the database. |
+| `VITE_API_URL` | The browser uses `http://localhost:8080` by default. Set an override in the frontend terminal before starting Vite. |
+
+The frontend runs from `frontend/`. Editing only the root `.env` will not
+change Vite's API URL. For example, if you set the backend `PORT` to `8081`,
+set `$env:VITE_API_URL = "http://localhost:8081"` in the frontend terminal and
+restart Vite. Keep secrets out of all `VITE_*` variables.
+
+### 2. Start the services
+
+**Terminal 1** starts PostgreSQL, Redis and pgAdmin in the background.
 
 ```powershell
 npm run dev:infra
+docker compose ps
 ```
 
-Start the backend from the repository root in a separate terminal:
+Wait until `postgres` and `redis` report `healthy`. The root `npm run dev`
+command also starts only infrastructure, in the foreground.
+
+**Terminal 2** starts the API. Leave it running.
 
 ```powershell
 npm run dev:backend
 ```
 
-Backend startup connects to PostgreSQL and Redis, applies embedded migrations,
-and may seed development bootstrap data when the users table is empty.
+The first build can take several minutes. On startup the backend runs
+[embedded SQLx migrations](backend/migrations/) and, if `users` is empty,
+creates a development administrator in the `default` organization. You do
+not need the SQLx CLI or a manual sample-data import.
 
-Start the frontend from the repository root in another terminal:
+**Terminal 3** starts the admin UI. Leave it running.
 
 ```powershell
 npm run dev:frontend
 ```
 
-Local endpoints:
+### 3. Check the API and sign in
+
+Back in **Terminal 1**, check the running API. Adjust the port if necessary.
+
+```powershell
+$api = "http://localhost:8080"
+Invoke-RestMethod "$api/health"
+(Invoke-RestMethod "$api/ready").checks
+```
+
+Expect `status = ok` and version `3.0.0` from `/health`. A ready instance
+returns HTTP 200 from `/ready` with `ok = true` for both `postgres` and `redis`.
+
+Open [the login screen](http://localhost:5173/login). On a fresh, isolated
+database, the prefilled development account matches the seeded administrator.
+Choose **Login** and then **Enter admin**. On an existing database, use your
+own account. Restarting the backend does not reset existing users.
+
+The dashboard opens after sign-in. Use the language selector to switch
+between English and Persian. The walkthrough uses the English button labels.
+
+### Local endpoints
 
 | Service | URL |
 | --- | --- |
@@ -161,49 +231,106 @@ Local endpoints:
 | API | `http://localhost:8080` |
 | Liveness | `http://localhost:8080/health` |
 | Readiness | `http://localhost:8080/ready` |
+| Generated OpenAPI document | `http://localhost:8080/openapi.json` |
 | pgAdmin | `http://localhost:5050` |
 | PostgreSQL | `localhost:5432` |
 | Redis | `localhost:6379` |
 
-Verify the backend:
+## Publish Your First Entry
+
+Use the active `default` organization and an **owner**, **admin** or
+**editor** membership. These roles can create content types and publish.
+Registering another account after bootstrap gives it the author role, which
+can save and submit drafts.
+
+1. Open **Content Types** (`/content-types`). Create **Article** with the
+   type slug `article` and one required text field named `title`. Choose
+   **Save schema**. If that slug already exists, use a fresh slug and adjust
+   the request below.
+2. Open **Entries** (`/entries`), choose **Article**, enter `Hello Zinhar`
+   in **Title** and choose **Save entry**. The new row is a draft.
+3. In that row, choose **Submit**. When the status changes to pending review,
+   choose **Publish**. Confirm that the row is marked **Published**.
+4. Read the published entry from the public Delivery API in Terminal 1.
 
 ```powershell
-Invoke-RestMethod http://localhost:8080/health
-Invoke-RestMethod http://localhost:8080/ready
+$api = "http://localhost:8080"
+$content = "$api/api/v1/content/article"
+$result = Invoke-RestMethod $content
+$entry = $result.data |
+    Where-Object { $_.data.title -eq "Hello Zinhar" } |
+    Select-Object -First 1
+if (-not $entry) { throw "Check the organization, type slug and publication status." }
+Invoke-RestMethod "$content/$($entry.id)" | ConvertTo-Json -Depth 8
 ```
 
-Stop the backend and frontend with `Ctrl+C`. Stop local infrastructure without
-removing its named volumes:
+The detail response should include `type_slug` set to `article`, the saved
+title under `data.title`, an `id` and a `published_at` timestamp. The example
+uses the returned UUID because the schema has no entry-level `slug` field.
+
+To try the visual builder, open **Pages** (`/pages`), choose **New**, set
+a title and the slug `hello-zinhar`, then choose **Save page**. Use
+**Submit** and **Publish** on the saved row. Read the resulting layout at
+`GET /api/v1/pages/hello-zinhar` in the `page_json` field.
+
+### How requests are scoped
+
+| Client | Request | Scope |
+| --- | --- | --- |
+| Public site | `GET /api/v1/content/{type_slug}/{id_or_slug}` | Published entry by UUID or the value of `data.slug` |
+| Public site | `GET /api/v1/pages/{slug}` | Published page by page slug |
+| Admin UI | Tenant routes such as `/api/marketplace/installations` | Bearer access token and `X-Organization-Id` for the active membership |
+
+The [Delivery API](backend/src/routes/delivery.rs) currently reads the active
+organization with slug `default`. Changing workspaces in the admin does not
+change the organization used by these public endpoints. See the
+[API guide](docs/API.md) for route groups and the generated
+[OpenAPI JSON](http://localhost:8080/openapi.json) for registered schemas.
+
+## Troubleshooting
+
+| Symptom | First check |
+| --- | --- |
+| Compose cannot start a service | Check that Docker is running and ports `5432`, `6379` and `5050` are available. Inspect `docker compose ps`. |
+| Backend exits during configuration or migration | Check the first error in Terminal 2, the target database and the length of `JWT_SECRET`. Keep the existing volume intact. |
+| `/health` works but `/ready` returns 503 | Inspect `docker compose logs --tail 50 postgres redis` and compare the two connection URLs with the running services. |
+| Browser requests fail while PowerShell works | Compare the address Vite printed with `CORS_ORIGIN`, including port and hostname. Check the frontend's `VITE_API_URL` and restart the affected process. |
+| A write returns 403 | Check the selected organization and your membership role. Authors can submit an entry for review but need a publisher to publish it. |
+| The public result is empty | Check the `default` organization, type slug, publication status and list pagination. Drafts are excluded. |
+
+### Stop and resume
+
+Press `Ctrl+C` in Terminals 2 and 3. Stop the local containers from Terminal 1
+while preserving the named volumes.
 
 ```powershell
 docker compose stop
 ```
 
-> The root `npm run dev` command runs the local Compose file. That file contains
-> infrastructure services only; it does not start the backend or frontend
-> processes.
-
-For failure indicators, reset cautions, and environment details, use the
+To resume, repeat [Start the services](#2-start-the-services). For additional
+configuration and recovery guidance, see the
 [Local Environment Guide](okf/development/local-environment.md) and
 [Troubleshooting Guide](okf/operations/troubleshooting.md).
 
 ## Validation
 
-Start required infrastructure before environment-dependent backend tests.
-
-Release version consistency:
+Run checks from the repository root. Start the local data services for
+environment-dependent tests and install frontend dependencies first.
+The version check compares eight sources across both applications.
 
 ```powershell
 npm run check:version
 ```
 
-Backend tests:
+Run the backend formatting, lint and test commands used by CI.
 
 ```powershell
+cargo fmt --manifest-path backend/Cargo.toml --check
+cargo clippy --manifest-path backend/Cargo.toml --all-targets --all-features -- -D warnings
 npm run test:backend
 ```
 
-Frontend quality gates:
+Run the frontend checks in CI order. The audit needs registry access.
 
 ```powershell
 npm run audit:frontend
@@ -213,13 +340,6 @@ npm run test:frontend
 npm run build:frontend
 ```
 
-The backend CI additionally enforces:
-
-```powershell
-cargo fmt --manifest-path backend/Cargo.toml --check
-cargo clippy --manifest-path backend/Cargo.toml --all-targets --all-features -- -D warnings
-```
-
 See the [Command Catalog](okf/development/commands.md),
 [Testing Workflow](okf/development/testing-workflow.md), and
 [CI Architecture](okf/delivery/ci-architecture.md) for command provenance and
@@ -227,11 +347,12 @@ known limitations.
 
 ## Marketplace Creator Tooling
 
-Validate and package the tracked Component Pack sample:
+Validate and package the tracked Component Pack sample locally. The CLI
+writes a ZIP under `marketplace-dist/` and reports its SHA-256 digest.
 
 ```powershell
 npm run marketplace -- validate docs/marketplace-samples/component-pack
-npm run marketplace -- pack docs/marketplace-samples/component-pack --force
+npm run marketplace -- pack docs/marketplace-samples/component-pack
 ```
 
 The CLI can also submit a package to an authenticated Marketplace API. Submission
@@ -240,17 +361,21 @@ the [Marketplace Creator Guide](docs/MARKETPLACE_CREATOR_GUIDE.md).
 
 ## V3 Release Readiness
 
-Run the local/static Phase 15 readiness report:
+Run the Phase 15 Marketplace tests and frontend lint locally. The explicit
+`-SkipApiSmoke` switch keeps the script offline from any configured API.
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts/marketplace-phase15-ga-check.ps1 -ReportOnly -SkipFrontendBuild
+./scripts/marketplace-phase15-ga-check.ps1 -ReportOnly -SkipFrontendBuild -SkipApiSmoke
 ```
 
-The GitHub source release requires consistent `3.0.0` version metadata,
-successful applicable CI checks, GPLv3 metadata, reviewed release notes, a clean
-pushed `main` commit, and explicit owner approval. It publishes repository
-source archives only; it does not publish container images, binaries, or a
-hosted service.
+Inspect `failed_checks` in the JSON report. With `-ReportOnly` the script can
+return a successful exit code even when checks fail. This invocation skips
+the frontend build and all target-environment checks.
+
+The [source release](https://github.com/sasanzare/ZinharCMS/releases/tag/v3.0.0)
+provides GitHub source archives. Binaries, container images and hosting are
+outside its scope. The [release process](okf/delivery/release-process.md)
+records the checks for publishing source.
 
 A future production deployment additionally requires a safe target environment,
 explicit authorization, organization and authentication context, reviewed beta
