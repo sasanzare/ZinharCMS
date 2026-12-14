@@ -1344,6 +1344,212 @@ def run_smoke(base_url: str, default_org_id: str, owner_email: str, owner_passwo
     require(public_after_rejected_restore.get("data") == version_seven_data, "rejected published restore changed public delivery")
     print("PASS: public list/detail expose published content without revision history metadata")
 
+    assert_system_slug_restore(base_url, editor_token, default_org_id, nonce)
+
+
+def assert_system_slug_restore(
+    base_url: str,
+    editor_token: str,
+    organization_id: str,
+    nonce: str,
+) -> None:
+    type_slug = f"portable-restore-{nonce}"
+    content_type = request_json(
+        base_url,
+        "POST",
+        "/api/content-types",
+        body={
+            "name": f"Synthetic Portable Restore {nonce}",
+            "slug": type_slug,
+            "fields": {
+                "fields": [
+                    {"name": "title", "label": "Title", "type": "text", "required": True},
+                    {"name": "checks", "label": "Checks", "type": "number"},
+                    {"name": "enabled", "label": "Enabled", "type": "boolean"},
+                ]
+            },
+        },
+        token=editor_token,
+        organization_id=organization_id,
+    )
+    require(content_type.get("slug") == type_slug, "portable model with no declared slug was not created")
+    model_fields_document = content_type.get("fields")
+    model_fields = (
+        model_fields_document.get("fields")
+        if isinstance(model_fields_document, dict)
+        else None
+    )
+    require(
+        isinstance(model_fields, list)
+        and all(isinstance(field, dict) for field in model_fields)
+        and {field.get("name") for field in model_fields} == {"title", "checks", "enabled"},
+        "portable regression model must contain only title/checks/enabled fields",
+    )
+
+    original_input = {
+        "title": f"Synthetic portable restore original {nonce}",
+        "checks": 3,
+        "enabled": True,
+    }
+    original_data = {
+        **original_input,
+        "slug": f"synthetic-portable-restore-original-{nonce}",
+    }
+    entry = request_json(
+        base_url,
+        "POST",
+        f"/api/entries/{type_slug}",
+        body={"data": original_input},
+        token=editor_token,
+        organization_id=organization_id,
+    )
+    require(
+        entry.get("status") == "draft"
+        and entry.get("version") == 1
+        and entry.get("data") == original_data,
+        "normal create did not persist the SEO plugin's generated slug on the portable model",
+    )
+    entry_id = entry["id"]
+    entry_path = f"/api/entries/{type_slug}/{entry_id}"
+    revision_path = f"{entry_path}/revisions"
+    original_revision = request_json(
+        base_url,
+        "GET",
+        f"{revision_path}/1",
+        token=editor_token,
+        organization_id=organization_id,
+    )
+    require(
+        original_revision.get("source") == "content_change"
+        and original_revision.get("data") == original_data,
+        "initial portable-model revision did not retain its generated slug",
+    )
+
+    changed_input = {
+        "title": f"Synthetic portable restore changed {nonce}",
+        "checks": 9,
+        "enabled": False,
+    }
+    changed_data = {
+        **changed_input,
+        "slug": f"synthetic-portable-restore-changed-{nonce}",
+    }
+    changed = request_json(
+        base_url,
+        "PUT",
+        entry_path,
+        body={"data": changed_input, "expected_version": 1},
+        token=editor_token,
+        organization_id=organization_id,
+    )
+    require(
+        changed.get("version") == 2 and changed.get("data") == changed_data,
+        "normal portable-model edit did not persist its generated slug",
+    )
+
+    restored = request_json(
+        base_url,
+        "POST",
+        f"{revision_path}/1/restore",
+        body={"expected_version": 2},
+        token=editor_token,
+        organization_id=organization_id,
+    )
+    require(
+        restored.get("status") == "draft"
+        and restored.get("version") == 3
+        and restored.get("data") == original_data,
+        "draft restore did not exactly recover the unmodeled system-generated slug",
+    )
+    readback = request_json(
+        base_url,
+        "GET",
+        entry_path,
+        token=editor_token,
+        organization_id=organization_id,
+    )
+    restore_revision = request_json(
+        base_url,
+        "GET",
+        f"{revision_path}/3",
+        token=editor_token,
+        organization_id=organization_id,
+    )
+    require(
+        readback.get("data") == original_data
+        and restore_revision.get("source") == "restore"
+        and restore_revision.get("data") == original_data,
+        "entry or fresh restore revision did not read back the exact original slug and payload",
+    )
+    assert_revision_history(
+        base_url,
+        editor_token,
+        organization_id,
+        type_slug,
+        entry_id,
+        [3, 2, 1],
+        {3: "restore"},
+    )
+
+    published = request_json(
+        base_url,
+        "POST",
+        f"{entry_path}/publish",
+        token=editor_token,
+        organization_id=organization_id,
+    )
+    require(
+        published.get("status") == "published" and published.get("data") == original_data,
+        "publishing the restored draft changed its generated slug",
+    )
+    public_by_slug = request_json(
+        base_url,
+        "GET",
+        f"/api/v1/content/{type_slug}/{original_data['slug']}",
+    )
+    require(
+        public_by_slug.get("id") == entry_id and public_by_slug.get("data") == original_data,
+        "public slug URL did not resolve the restored content exactly",
+    )
+    request_json(
+        base_url,
+        "POST",
+        f"{revision_path}/2/restore",
+        body={"expected_version": published["version"]},
+        token=editor_token,
+        organization_id=organization_id,
+        expected_status=409,
+    )
+    after_published_restore = request_json(
+        base_url,
+        "GET",
+        entry_path,
+        token=editor_token,
+        organization_id=organization_id,
+    )
+    assert_revision_history(
+        base_url,
+        editor_token,
+        organization_id,
+        type_slug,
+        entry_id,
+        [3, 2, 1],
+        {3: "restore"},
+    )
+    public_after_published_restore = request_json(
+        base_url,
+        "GET",
+        f"/api/v1/content/{type_slug}/{original_data['slug']}",
+    )
+    require(
+        after_published_restore.get("status") == "published"
+        and after_published_restore.get("data") == original_data
+        and public_after_published_restore.get("id") == entry_id
+        and public_after_published_restore.get("data") == original_data,
+        "rejected restore changed the published content or its public slug URL",
+    )
+    print("PASS: portable model without a slug field restores exact system slug; published slug URL remains stable")
+
 
 def print_help() -> None:
     print(

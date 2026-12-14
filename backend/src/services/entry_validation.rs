@@ -82,11 +82,18 @@ pub fn validate_restored_entry_data(
         .iter()
         .map(|field| field.name.as_str())
         .collect();
+    // The SEO hook persists a URL slug even when the model has no slug field.
+    // A declared slug still goes through the schema validation above.
+    let has_declared_slug = known_fields.contains("slug");
+    let has_valid_system_slug = !has_declared_slug
+        && object
+            .get("slug")
+            .and_then(Value::as_str)
+            .is_some_and(is_valid_slug);
 
-    if let Some(unknown) = object
-        .keys()
-        .find(|name| !known_fields.contains(name.as_str()))
-    {
+    if let Some(unknown) = object.keys().find(|name| {
+        !(known_fields.contains(name.as_str()) || name.as_str() == "slug" && has_valid_system_slug)
+    }) {
         return Err(AppError::Validation(format!(
             "field '{unknown}' is no longer present in the current content type"
         )));
@@ -258,5 +265,72 @@ mod tests {
             validate_restored_entry_data(&fields, &json!({ "title": "Current", "count": 0 }))
                 .is_err()
         );
+    }
+
+    #[test]
+    fn restored_payload_accepts_generated_slug_when_current_model_does_not_declare_it() {
+        let fields = parse_fields(&json!({
+            "fields": [
+                { "name": "title", "type": "text", "required": true },
+                { "name": "checks", "type": "number" },
+                { "name": "enabled", "type": "boolean" }
+            ]
+        }))
+        .expect("portable scalar schema should be valid");
+
+        let restored = json!({
+            "title": "Synthetic imported model draft",
+            "checks": 3,
+            "enabled": true,
+            "slug": "synthetic-imported-model-draft"
+        });
+        assert!(validate_restored_entry_data(&fields, &restored).is_ok());
+    }
+
+    #[test]
+    fn restored_payload_still_rejects_arbitrary_unknown_fields() {
+        let fields = parse_fields(&json!({
+            "fields": [{ "name": "title", "type": "text", "required": true }]
+        }))
+        .expect("schema should be valid");
+
+        assert!(matches!(
+            validate_restored_entry_data(
+                &fields,
+                &json!({
+                    "title": "Current",
+                    "slug": "current-title",
+                    "removed_field": "old"
+                })
+            ),
+            Err(AppError::Validation(message))
+                if message == "field 'removed_field' is no longer present in the current content type"
+        ));
+        assert!(
+            validate_restored_entry_data(
+                &fields,
+                &json!({ "title": "Current", "slug": "not a valid slug" })
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn restored_payload_rejects_system_slug_when_declared_schema_is_incompatible() {
+        let fields = parse_fields(&json!({
+            "fields": [
+                { "name": "title", "type": "text", "required": true },
+                { "name": "slug", "type": "number" }
+            ]
+        }))
+        .expect("schema should be valid");
+
+        assert!(matches!(
+            validate_restored_entry_data(
+                &fields,
+                &json!({ "title": "Current", "slug": "synthetic-title" })
+            ),
+            Err(AppError::Validation(message)) if message == "field 'slug' must be number"
+        ));
     }
 }
