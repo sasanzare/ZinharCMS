@@ -25,9 +25,8 @@
     "react": "19.2.7",
     "react-dom": "19.2.7",
     "react-hook-form": "^7.56.4",
-    "react-router": "8.3.0",
+    "react-router": "8.5.4",
     "tailwindcss": "^4.1.7",
-    "zod": "^3.25.28",
     "zustand": "^5.0.5"
   },
   "devDependencies": {
@@ -38,14 +37,14 @@
     "@types/react": "19.2.17",
     "@types/react-dom": "19.2.3",
     "@vitejs/plugin-react": "5.2.0",
-    "eslint": "10.8.0",
+    "eslint": "10.17.0",
     "eslint-plugin-react-hooks": "7.1.1",
     "eslint-plugin-react-refresh": "^0.4.20",
     "globals": "^16.1.0",
     "jsdom": "^26.1.0",
     "typescript": "~5.8.3",
     "typescript-eslint": "^8.32.1",
-    "vite": "7.3.6",
-    "vitest": "^3.1.4"
+    "vite": "7.3.8",
+    "vitest": "5.1.2"
   }
 }
