@@ -1,7 +1,8 @@
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError, api } from "../services/api";
+import { importPortableModel } from "../content-models/portableModel";
 import type {
   ContentEntryResponse,
   ContentTypeResponse,
@@ -190,5 +191,52 @@ describe("EntriesPage revision history", () => {
     expect(await screen.findByText("history temporarily unavailable")).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Retry loading history" }));
     expect(await screen.findByText("No saved revisions are available.")).toBeVisible();
+  });
+});
+
+describe("EntriesPage imported model workflow", () => {
+  it("creates a valid synthetic entry using a portable model schema", async () => {
+    const imported = importPortableModel(JSON.stringify({
+      format: "zinharcms.content-model",
+      version: 1,
+      model: {
+        name: "Imported checklist",
+        slug: "imported-checklist",
+        fields: [
+          { name: "title", label: "Title", type: "text", required: true },
+          { name: "checks", label: "Check count", type: "number", required: false },
+          { name: "enabled", label: "Enabled", type: "boolean", required: true },
+        ],
+      },
+    }));
+    const importedType: ContentTypeResponse = {
+      ...contentType,
+      id: "imported-type",
+      name: imported.name,
+      slug: imported.slug,
+      fields: { fields: imported.fields },
+    };
+    vi.mocked(api.contentTypes.list).mockResolvedValue([importedType]);
+    vi.mocked(api.entries.list).mockResolvedValue({ data: [], page: 1, per_page: 20 });
+    vi.mocked(api.entries.create).mockResolvedValue({
+      ...entry,
+      id: "synthetic-entry",
+      type_id: importedType.id,
+      data: { title: "Synthetic draft", checks: 3, enabled: true },
+    });
+    render(<EntriesPage />);
+
+    await screen.findByLabelText("Title");
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Synthetic draft" } });
+    fireEvent.change(screen.getByLabelText("Check count"), { target: { value: "3" } });
+    fireEvent.click(screen.getByLabelText("Enabled"));
+    fireEvent.click(screen.getByRole("button", { name: "Save entry" }));
+
+    await waitFor(() => expect(api.entries.create).toHaveBeenCalledWith("imported-checklist", {
+      title: "Synthetic draft",
+      checks: 3,
+      enabled: true,
+    }));
+    expect(api.entries.update).not.toHaveBeenCalled();
   });
 });

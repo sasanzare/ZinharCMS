@@ -1507,6 +1507,43 @@ input {
   justify-self: end;
 }
 
+.portable-model-tools {
+  border-top: 1px solid #e2e9e7;
+  padding-top: 12px;
+}
+
+.portable-model-file-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.portable-model-preview {
+  display: grid;
+  gap: 12px;
+}
+
+.portable-model-preview__fields {
+  display: grid;
+  gap: 8px;
+}
+
+.portable-model-target {
+  margin: 0;
+  font-weight: 700;
+}
+
+.portable-model-error {
+  margin: 0;
+  color: #9d3030;
+}
+
 .checkbox-row {
   display: flex !important;
   align-items: center;
