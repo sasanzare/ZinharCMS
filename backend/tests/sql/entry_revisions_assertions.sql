@@ -162,6 +162,15 @@ SELECT set_config('zinhar.organization_id', '', false),
 INSERT INTO content_entry_revisions (organization_id, entry_id, version, data, field_schema, source, created_by)
 VALUES ('11000000-0000-4000-8000-000000000002', '30000000-0000-4000-8000-000000000002', 14,
         '{"title":"synthetic cascade B"}', '{"fields":[]}', 'content_change', '10000000-0000-4000-8000-000000000002');
+INSERT INTO content_entry_revisions (organization_id, entry_id, version, data, field_schema, source, created_by)
+VALUES ('11000000-0000-4000-8000-000000000002', '30000000-0000-4000-8000-000000000002', 15,
+        '{"title":"synthetic restored B"}', '{"fields":[]}', 'restore', '10000000-0000-4000-8000-000000000002');
+DO $$ BEGIN
+  IF (SELECT count(*) FROM content_entry_revisions
+      WHERE entry_id = '30000000-0000-4000-8000-000000000002' AND version = 15 AND source = 'restore') <> 1 THEN
+    RAISE EXCEPTION 'restore revision source was not accepted';
+  END IF;
+END $$;
 
 DELETE FROM content_entries WHERE id = '30000000-0000-4000-8000-000000000001';
 DO $$ BEGIN

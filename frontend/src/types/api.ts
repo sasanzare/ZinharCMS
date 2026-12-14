@@ -456,6 +456,25 @@ export type EntryListResponse = {
   per_page: number;
 };
 
+export type EntryRevisionSource = "baseline" | "content_change" | "restore";
+
+export type EntryRevisionSummary = {
+  version: number;
+  source: EntryRevisionSource;
+  captured_at: string;
+  created_by: string | null;
+};
+
+export type EntryRevisionListResponse = {
+  data: EntryRevisionSummary[];
+  next_cursor: number | null;
+};
+
+export type EntryRevisionResponse = EntryRevisionSummary & {
+  data: JsonRecord;
+  field_schema: FieldSchemaDocument;
+};
+
 export type MediaResponse = {
   id: string;
   filename: string;

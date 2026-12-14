@@ -30,6 +30,8 @@ import type {
   MarketplaceHookResponse,
   ContentEntryResponse,
   ContentTypeResponse,
+  EntryRevisionListResponse,
+  EntryRevisionResponse,
   EntryListResponse,
   FieldSchemaDocument,
   HealthResponse,
@@ -338,10 +340,29 @@ changePlan: (payload: ChangePlanRequest) =>
   entries: {
     list: (typeSlug: string, params: { status?: string; page?: number; per_page?: number; sort?: string } = {}) =>
       request<EntryListResponse>(`/api/entries/${typeSlug}${query(params)}`, { auth: true }),
+    get: (typeSlug: string, id: string) =>
+      request<ContentEntryResponse>(`/api/entries/${typeSlug}/${id}`, { auth: true }),
     create: (typeSlug: string, data: JsonRecord) =>
       request<ContentEntryResponse>(`/api/entries/${typeSlug}`, { method: "POST", auth: true, body: { data } }),
-    update: (typeSlug: string, id: string, data: JsonRecord) =>
-      request<ContentEntryResponse>(`/api/entries/${typeSlug}/${id}`, { method: "PUT", auth: true, body: { data } }),
+    update: (typeSlug: string, id: string, data: JsonRecord, expectedVersion?: number) =>
+      request<ContentEntryResponse>(`/api/entries/${typeSlug}/${id}`, {
+        method: "PUT",
+        auth: true,
+        body: { data, ...(expectedVersion === undefined ? {} : { expected_version: expectedVersion }) },
+      }),
+    revisions: (typeSlug: string, id: string, params: { before_version?: number; limit?: number } = {}) =>
+      request<EntryRevisionListResponse>(
+        `/api/entries/${typeSlug}/${id}/revisions${query(params)}`,
+        { auth: true },
+      ),
+    revision: (typeSlug: string, id: string, version: number) =>
+      request<EntryRevisionResponse>(`/api/entries/${typeSlug}/${id}/revisions/${version}`, { auth: true }),
+    restoreRevision: (typeSlug: string, id: string, version: number, expectedVersion: number) =>
+      request<ContentEntryResponse>(`/api/entries/${typeSlug}/${id}/revisions/${version}/restore`, {
+        method: "POST",
+        auth: true,
+        body: { expected_version: expectedVersion },
+      }),
     delete: (typeSlug: string, id: string) =>
       request<ContentEntryResponse>(`/api/entries/${typeSlug}/${id}`, { method: "DELETE", auth: true }),
     submitReview: (typeSlug: string, id: string) =>

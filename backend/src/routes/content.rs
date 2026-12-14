@@ -4,7 +4,7 @@ use axum::{Json, Router};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use sqlx::FromRow;
+use sqlx::{FromRow, Postgres, Transaction};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
@@ -13,7 +13,10 @@ use crate::middleware::auth::Claims;
 use crate::middleware::tenant::TenantContext;
 use crate::plugins;
 use crate::routes::delivery;
-use crate::services::entry_validation::{is_valid_slug, parse_fields, validate_entry_data};
+use crate::services::entry_validation::{
+    FieldSchemaDocument, is_valid_slug, parse_fields, validate_entry_data,
+    validate_restored_entry_data,
+};
 use crate::services::{audit, entry_revisions, quota, rbac, rls, security, webhooks, workflow};
 use crate::state::AppState;
 
@@ -44,6 +47,10 @@ pub fn router() -> Router<AppState> {
         .route(
             "/api/entries/{type_slug}/{id}/revisions/{version}",
             get(get_entry_revision),
+        )
+        .route(
+            "/api/entries/{type_slug}/{id}/revisions/{version}/restore",
+            post(restore_entry_revision),
         )
         .route(
             "/api/entries/{type_slug}/{id}/submit-review",
@@ -95,6 +102,18 @@ pub struct EntryRequest {
     pub data: Value,
 }
 
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct EntryUpdateRequest {
+    pub data: Value,
+    #[serde(default)]
+    pub expected_version: Option<i32>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct EntryRevisionRestoreRequest {
+    pub expected_version: i32,
+}
+
 #[derive(Debug, Serialize, FromRow, ToSchema)]
 pub struct ContentEntryResponse {
     pub id: Uuid,
@@ -119,6 +138,19 @@ pub struct EntryListResponse {
 pub struct EntryRevisionListQuery {
     pub before_version: Option<i32>,
     pub limit: Option<i64>,
+}
+
+#[derive(Debug, FromRow)]
+struct LockedEntryState {
+    data: Value,
+    status: String,
+    version: i32,
+}
+
+#[derive(Debug, FromRow)]
+struct LockedContentType {
+    id: Uuid,
+    fields: Value,
 }
 
 #[utoipa::path(
@@ -469,17 +501,25 @@ pub async fn get_entry(
         ("type_slug" = String, Path, description = "Content type slug"),
         ("id" = Uuid, Path, description = "Entry id")
     ),
-    request_body = EntryRequest,
-    responses((status = 200, description = "Updated entry", body = ContentEntryResponse))
+    request_body = EntryUpdateRequest,
+    responses(
+        (status = 200, description = "Updated entry", body = ContentEntryResponse),
+        (status = 409, description = "The entry version is stale")
+    )
 )]
 pub async fn update_entry(
     State(state): State<AppState>,
     Extension(claims): Extension<Claims>,
     Extension(tenant): Extension<TenantContext>,
     Path((type_slug, id)): Path<(String, Uuid)>,
-    Json(payload): Json<EntryRequest>,
+    Json(payload): Json<EntryUpdateRequest>,
 ) -> Result<Json<ContentEntryResponse>, AppError> {
     rbac::require_org_entry_writer(&tenant.role)?;
+    if payload.expected_version.is_some_and(|version| version < 1) {
+        return Err(AppError::Validation(
+            "expected_version must be positive".to_owned(),
+        ));
+    }
     let content_type = load_content_type_by_slug(&state, &tenant, &type_slug).await?;
     let fields = parse_fields(&content_type.fields)?;
     let data = plugins::run_entry_before_save(
@@ -494,9 +534,9 @@ pub async fn update_entry(
     validate_entry_data(&fields, &data)?;
 
     let mut tx = rls::begin_tenant_transaction(&state.db, &tenant).await?;
-    let previous_data = sqlx::query_scalar::<_, Value>(
+    let current = sqlx::query_as::<_, LockedEntryState>(
         r#"
-        SELECT data
+        SELECT data, status::text as status, version
         FROM content_entries
         WHERE id = $1 AND type_id = $2 AND organization_id = $3
         FOR UPDATE
@@ -507,7 +547,15 @@ pub async fn update_entry(
     .bind(tenant.organization_id)
     .fetch_one(&mut *tx)
     .await?;
-    let content_changed = entry_revisions::payload_changed(&previous_data, &data);
+    if payload
+        .expected_version
+        .is_some_and(|expected| expected != current.version)
+    {
+        return Err(AppError::Conflict(
+            "entry changed since it was loaded; reload before saving".to_owned(),
+        ));
+    }
+    let content_changed = entry_revisions::payload_changed(&current.data, &data);
 
     let row = sqlx::query_as::<_, ContentEntryResponse>(
         r#"
@@ -672,6 +720,166 @@ pub async fn get_entry_revision(
     .await?;
 
     Ok(Json(revision))
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/entries/{type_slug}/{id}/revisions/{version}/restore",
+    tag = "entries",
+    params(
+        ("type_slug" = String, Path, description = "Content type slug"),
+        ("id" = Uuid, Path, description = "Entry id"),
+        ("version" = i32, Path, description = "Revision version to restore")
+    ),
+    request_body = EntryRevisionRestoreRequest,
+    responses(
+        (status = 200, description = "Restored entry as a new draft revision", body = ContentEntryResponse),
+        (status = 404, description = "Entry or revision not found"),
+        (status = 409, description = "Current version is stale or entry is not a draft"),
+        (status = 422, description = "Revision is incompatible with the current content type")
+    )
+)]
+pub async fn restore_entry_revision(
+    State(state): State<AppState>,
+    Extension(claims): Extension<Claims>,
+    Extension(tenant): Extension<TenantContext>,
+    Path((type_slug, id, version)): Path<(String, Uuid, i32)>,
+    Json(payload): Json<EntryRevisionRestoreRequest>,
+) -> Result<Json<ContentEntryResponse>, AppError> {
+    rbac::require_org_entry_writer(&tenant.role)?;
+    if version < 1 || payload.expected_version < 1 {
+        return Err(AppError::Validation(
+            "revision and expected versions must be positive".to_owned(),
+        ));
+    }
+
+    let mut tx = rls::begin_tenant_transaction(&state.db, &tenant).await?;
+    let content_type = sqlx::query_as::<_, LockedContentType>(
+        r#"
+        SELECT id, fields
+        FROM content_types
+        WHERE slug = $1 AND organization_id = $2
+        FOR SHARE
+        "#,
+    )
+    .bind(&type_slug)
+    .bind(tenant.organization_id)
+    .fetch_one(&mut *tx)
+    .await?;
+
+    let current = sqlx::query_as::<_, LockedEntryState>(
+        r#"
+        SELECT data, status::text as status, version
+        FROM content_entries
+        WHERE id = $1 AND type_id = $2 AND organization_id = $3
+        FOR UPDATE
+        "#,
+    )
+    .bind(id)
+    .bind(content_type.id)
+    .bind(tenant.organization_id)
+    .fetch_one(&mut *tx)
+    .await?;
+
+    if current.status != "draft" {
+        return Err(AppError::Conflict(
+            "revision restore is only available while the entry is a draft".to_owned(),
+        ));
+    }
+    if current.version != payload.expected_version {
+        return Err(AppError::Conflict(
+            "entry changed since its revisions were loaded; reload before restoring".to_owned(),
+        ));
+    }
+
+    let revision_data = sqlx::query_scalar::<_, Value>(
+        r#"
+        SELECT data
+        FROM content_entry_revisions
+        WHERE organization_id = $1
+          AND entry_id = $2
+          AND version = $3
+          AND captured_at >= now() - interval '90 days'
+        FOR SHARE
+        "#,
+    )
+    .bind(tenant.organization_id)
+    .bind(id)
+    .bind(version)
+    .fetch_one(&mut *tx)
+    .await?;
+
+    let fields = parse_fields(&content_type.fields)?;
+    let restored_data = plugins::run_entry_before_save(
+        &state,
+        tenant.organization_id,
+        &type_slug,
+        revision_data,
+        claims.sub,
+    )
+    .await?;
+    let restored_data = security::sanitize_entry_data(&fields, restored_data);
+    validate_restored_entry_data(&fields, &restored_data)?;
+    validate_entry_reference_ownership(&mut tx, tenant.organization_id, &fields, &restored_data)
+        .await?;
+
+    let row = sqlx::query_as::<_, ContentEntryResponse>(
+        r#"
+        UPDATE content_entries
+        SET data = $4,
+            version = version + 1,
+            updated_at = now()
+        WHERE id = $1
+          AND type_id = $2
+          AND organization_id = $3
+          AND version = $5
+          AND status = 'draft'
+        RETURNING id,
+                  type_id,
+                  data,
+                  status::text as status,
+                  version,
+                  author_id,
+                  published_at,
+                  created_at,
+                  updated_at
+        "#,
+    )
+    .bind(id)
+    .bind(content_type.id)
+    .bind(tenant.organization_id)
+    .bind(restored_data)
+    .bind(payload.expected_version)
+    .fetch_one(&mut *tx)
+    .await?;
+
+    entry_revisions::capture_restore(
+        &mut tx,
+        tenant.organization_id,
+        row.id,
+        row.version,
+        &row.data,
+        &content_type.fields,
+        Some(claims.sub),
+    )
+    .await?;
+    audit::record_in_transaction(
+        &mut tx,
+        tenant.organization_id,
+        Some(claims.sub),
+        "content.entry.revision.restore",
+        "content_entry",
+        Some(row.id),
+        serde_json::json!({
+            "type_slug": type_slug,
+            "source_version": version,
+            "restored_version": row.version,
+        }),
+    )
+    .await?;
+    tx.commit().await?;
+
+    Ok(Json(row))
 }
 
 #[utoipa::path(
@@ -1063,6 +1271,172 @@ async fn load_entry(
     .map_err(AppError::from)
 }
 
+async fn validate_entry_reference_ownership(
+    tx: &mut Transaction<'_, Postgres>,
+    organization_id: Uuid,
+    fields: &FieldSchemaDocument,
+    data: &Value,
+) -> Result<(), AppError> {
+    let object = data
+        .as_object()
+        .ok_or_else(|| AppError::Validation("entry data must be a JSON object".to_owned()))?;
+
+    for field in fields
+        .fields
+        .iter()
+        .filter(|field| matches!(field.field_type.as_str(), "media" | "relation"))
+    {
+        let Some(value) = object.get(&field.name) else {
+            continue;
+        };
+        let references: Vec<&str> = if field.multiple.unwrap_or(false) {
+            value
+                .as_array()
+                .ok_or_else(|| {
+                    AppError::Validation(format!(
+                        "field '{}' must contain a list of references",
+                        field.name
+                    ))
+                })?
+                .iter()
+                .map(|item| {
+                    item.as_str().ok_or_else(|| {
+                        AppError::Validation(format!(
+                            "field '{}' must contain string references",
+                            field.name
+                        ))
+                    })
+                })
+                .collect::<Result<_, _>>()?
+        } else {
+            vec![value.as_str().ok_or_else(|| {
+                AppError::Validation(format!(
+                    "field '{}' must contain a string reference",
+                    field.name
+                ))
+            })?]
+        };
+
+        for reference in references
+            .into_iter()
+            .filter(|reference| !reference.is_empty())
+        {
+            if field.field_type == "media" {
+                let media_type = if let Ok(media_id) = Uuid::parse_str(reference) {
+                    sqlx::query_scalar::<_, String>(
+                        r#"
+                        SELECT mime_type
+                        FROM media
+                        WHERE id = $1 AND organization_id = $2
+                        FOR KEY SHARE
+                        "#,
+                    )
+                    .bind(media_id)
+                    .bind(organization_id)
+                    .fetch_optional(&mut **tx)
+                    .await?
+                } else {
+                    let media_url_type = sqlx::query_scalar::<_, String>(
+                        r#"
+                        SELECT media.mime_type
+                        FROM media
+                        WHERE media.organization_id = $1
+                          AND media.url = $2
+                        FOR KEY SHARE OF media
+                        "#,
+                    )
+                    .bind(organization_id)
+                    .bind(reference)
+                    .fetch_optional(&mut **tx)
+                    .await?;
+                    if media_url_type.is_some() {
+                        media_url_type
+                    } else {
+                        sqlx::query_scalar::<_, String>(
+                            r#"
+                            SELECT media.mime_type
+                            FROM media
+                            JOIN media_variants variant
+                              ON variant.media_id = media.id
+                             AND variant.organization_id = media.organization_id
+                            WHERE media.organization_id = $1
+                              AND variant.url = $2
+                            FOR KEY SHARE OF media, variant
+                            "#,
+                        )
+                        .bind(organization_id)
+                        .bind(reference)
+                        .fetch_optional(&mut **tx)
+                        .await?
+                    }
+                }
+                .ok_or_else(|| {
+                    AppError::Validation(format!(
+                        "field '{}' references media that is no longer available in this organization",
+                        field.name
+                    ))
+                })?;
+                if field.allowed_types.as_ref().is_some_and(|allowed| {
+                    !allowed.is_empty() && !media_type_matches(&media_type, allowed)
+                }) {
+                    return Err(AppError::Validation(format!(
+                        "field '{}' references media that does not match the current allowed types",
+                        field.name
+                    )));
+                }
+            } else {
+                let reference_id = Uuid::parse_str(reference).map_err(|_| {
+                    AppError::Validation(format!(
+                        "field '{}' contains a reference that is no longer available",
+                        field.name
+                    ))
+                })?;
+                let target_type = field.target_type.as_deref().filter(|slug| !slug.is_empty());
+                sqlx::query_scalar::<_, Uuid>(
+                    r#"
+                    SELECT entry.id
+                    FROM content_entries entry
+                    JOIN content_types target_type
+                      ON target_type.id = entry.type_id
+                     AND target_type.organization_id = entry.organization_id
+                    WHERE entry.id = $1
+                      AND entry.organization_id = $2
+                      AND ($3::text IS NULL OR target_type.slug = $3)
+                    FOR KEY SHARE OF entry, target_type
+                    "#,
+                )
+                .bind(reference_id)
+                .bind(organization_id)
+                .bind(target_type)
+                .fetch_optional(&mut **tx)
+                .await?
+                .ok_or_else(|| {
+                    AppError::Validation(format!(
+                        "field '{}' references an entry that is no longer available in this organization",
+                        field.name
+                    ))
+                })?;
+            }
+        }
+    }
+
+    Ok(())
+}
+
+fn media_type_matches(media_type: &str, allowed_types: &[String]) -> bool {
+    let media_type = media_type.to_ascii_lowercase();
+    allowed_types.iter().any(|allowed| {
+        let allowed = allowed.trim().to_ascii_lowercase();
+        if allowed == "*" || allowed == "*/*" {
+            true
+        } else if let Some(prefix) = allowed.strip_suffix("/*") {
+            media_type.starts_with(&format!("{prefix}/"))
+        } else {
+            media_type == allowed
+        }
+    })
+}
+
 fn validate_content_type_request(payload: &ContentTypeRequest) -> Result<(), AppError> {
     if payload.name.trim().is_empty() {
         return Err(AppError::Validation("name is required".to_owned()));
@@ -1106,4 +1480,22 @@ fn parse_sort(sort: Option<&str>) -> Result<(&'static str, &'static str), AppErr
 fn validate_status(status: &str) -> Result<(), AppError> {
     workflow::WorkflowStatus::parse(status)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::media_type_matches;
+
+    #[test]
+    fn restore_checks_current_media_allowlist() {
+        assert!(media_type_matches(
+            "image/png",
+            &["image/*".to_owned(), "video/mp4".to_owned()]
+        ));
+        assert!(media_type_matches("video/mp4", &["video/mp4".to_owned()]));
+        assert!(!media_type_matches(
+            "application/pdf",
+            &["image/*".to_owned()]
+        ));
+    }
 }

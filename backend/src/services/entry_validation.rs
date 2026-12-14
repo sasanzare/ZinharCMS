@@ -69,6 +69,32 @@ pub fn validate_entry_data(fields: &FieldSchemaDocument, data: &Value) -> Result
     Ok(())
 }
 
+pub fn validate_restored_entry_data(
+    fields: &FieldSchemaDocument,
+    data: &Value,
+) -> Result<(), AppError> {
+    validate_entry_data(fields, data)?;
+    let object = data
+        .as_object()
+        .ok_or_else(|| AppError::Validation("entry data must be a JSON object".to_owned()))?;
+    let known_fields: std::collections::HashSet<&str> = fields
+        .fields
+        .iter()
+        .map(|field| field.name.as_str())
+        .collect();
+
+    if let Some(unknown) = object
+        .keys()
+        .find(|name| !known_fields.contains(name.as_str()))
+    {
+        return Err(AppError::Validation(format!(
+            "field '{unknown}' is no longer present in the current content type"
+        )));
+    }
+
+    Ok(())
+}
+
 fn validate_field_schema(field: &FieldSchema) -> Result<(), AppError> {
     if !is_valid_identifier(&field.name) {
         return Err(AppError::Validation(format!(
@@ -199,4 +225,38 @@ pub fn is_valid_slug(value: &str) -> bool {
     }
 
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn restored_payload_must_fit_the_current_field_schema() {
+        let fields = parse_fields(&json!({
+            "fields": [
+                { "name": "title", "type": "text", "required": true },
+                { "name": "count", "type": "number", "min": 1 }
+            ]
+        }))
+        .expect("schema should be valid");
+
+        assert!(
+            validate_restored_entry_data(&fields, &json!({ "title": "Current", "count": 2 }))
+                .is_ok()
+        );
+        assert!(validate_restored_entry_data(&fields, &json!({ "title": "Current" })).is_ok());
+        assert!(
+            validate_restored_entry_data(
+                &fields,
+                &json!({ "title": "Current", "removed_field": "old" })
+            )
+            .is_err()
+        );
+        assert!(
+            validate_restored_entry_data(&fields, &json!({ "title": "Current", "count": 0 }))
+                .is_err()
+        );
+    }
 }

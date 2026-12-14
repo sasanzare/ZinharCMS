@@ -24,6 +24,7 @@ done
 
 psql "$test_db_url" -X -q --set ON_ERROR_STOP=1 --file "$repo_root/backend/tests/sql/entry_revisions_upgrade_fixture.sql"
 psql "$test_db_url" -X -q --set ON_ERROR_STOP=1 --single-transaction --file "$repo_root/backend/migrations/0027_v4_entry_revisions.sql"
+psql "$test_db_url" -X -q --set ON_ERROR_STOP=1 --single-transaction --file "$repo_root/backend/migrations/0028_v4_entry_revision_restore_source.sql"
 psql "$test_db_url" -X -q --set ON_ERROR_STOP=1 --file "$repo_root/backend/tests/sql/entry_revisions_assertions.sql"
 
-printf '%s\n' 'PASS: revision migration upgrade, retention bounds, tenant RLS, unchanged quota counts, rollback-compatible legacy write, and entry/content-type/organization cascades.'
+printf '%s\n' 'PASS: revision migration upgrade, restore source, retention bounds, tenant RLS, unchanged quota counts, rollback-compatible legacy write, and entry/content-type/organization cascades.'

@@ -140,6 +140,7 @@ pub fn router(state: AppState) -> Router {
         content::update_entry,
         content::list_entry_revisions,
         content::get_entry_revision,
+        content::restore_entry_revision,
         content::delete_entry,
         content::submit_entry_for_review,
         content::publish_entry,

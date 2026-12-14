@@ -375,6 +375,7 @@ def assert_revision_history(
     type_slug: str,
     entry_id: str,
     expected_versions: list[int],
+    expected_sources: dict[int, str] | None = None,
 ) -> list[dict[str, Any]]:
     encoded_type = urllib.parse.quote(type_slug, safe="")
     list_path = f"/api/entries/{encoded_type}/{entry_id}/revisions"
@@ -389,7 +390,8 @@ def assert_revision_history(
     require(versions == expected_versions, "revision list did not match expected committed content versions")
     require(history.get("next_cursor") is None, "unexpected cursor in the small synthetic revision history")
     for item in history["data"]:
-        require(item.get("source") == "content_change", "revision list included a non-content-change source")
+        expected_source = (expected_sources or {}).get(item.get("version"), "content_change")
+        require(item.get("source") == expected_source, "revision list included an unexpected source")
     return history["data"]
 
 
@@ -434,7 +436,9 @@ def install_revision_conflict_fixture(
     entry_id: str,
     actor_id: str,
     marker: str,
+    source: str = "content_change",
 ) -> int:
+    require(source in {"content_change", "restore"}, "invalid synthetic revision fixture source")
     sql = """
 BEGIN;
 SET LOCAL zinhar.organization_id = :'organization_id';
@@ -448,7 +452,7 @@ SELECT entry.organization_id,
        entry.version + 1,
        jsonb_build_object('_smoke_rollback_fixture', :'marker'),
        content_type.fields,
-       'content_change',
+       :'source',
        :'actor_id'::uuid
 FROM content_entries entry
 JOIN content_types content_type
@@ -467,6 +471,7 @@ COMMIT;
             "entry_id": entry_id,
             "actor_id": actor_id,
             "marker": marker,
+            "source": source,
         },
     )
     require(result.returncode == 0, "could not prepare the synthetic revision-conflict fixture")
@@ -482,7 +487,9 @@ def remove_revision_conflict_fixture(
     entry_id: str,
     version: int,
     marker: str,
+    source: str = "content_change",
 ) -> None:
+    require(source in {"content_change", "restore"}, "invalid synthetic revision fixture source")
     sql = """
 BEGIN;
 SET LOCAL zinhar.organization_id = :'organization_id';
@@ -491,7 +498,7 @@ DELETE FROM content_entry_revisions
 WHERE organization_id = :'organization_id'::uuid
   AND entry_id = :'entry_id'::uuid
   AND version = :version
-  AND source = 'content_change'
+  AND source = :'source'
   AND data = jsonb_build_object('_smoke_rollback_fixture', :'marker')
 RETURNING version;
 COMMIT;
@@ -504,6 +511,7 @@ COMMIT;
             "entry_id": entry_id,
             "version": str(version),
             "marker": marker,
+            "source": source,
         },
     )
     require(result.returncode == 0 and result.stdout.strip() == str(version), "could not remove the synthetic revision-conflict fixture")
@@ -648,6 +656,28 @@ def run_smoke(base_url: str, default_org_id: str, owner_email: str, owner_passwo
     list_path = f"/api/entries/{encoded_type}"
     revision_path = f"{entry_path}/revisions"
 
+    foreign_type = request_json(
+        base_url,
+        "POST",
+        "/api/content-types",
+        body={
+            "name": f"Revision Smoke {nonce}",
+            "slug": type_slug,
+            "fields": content_type["fields"],
+        },
+        token=editor_token,
+        organization_id=second_org_id,
+    )
+    foreign_entry = request_json(
+        base_url,
+        "POST",
+        f"/api/entries/{urllib.parse.quote(foreign_type['slug'], safe='')}",
+        body={"data": {"title": f"Synthetic foreign {nonce}", "slug": f"foreign-{nonce}"}},
+        token=editor_token,
+        organization_id=second_org_id,
+    )
+    foreign_entry_path = f"/api/entries/{urllib.parse.quote(type_slug, safe='')}/{foreign_entry['id']}"
+
     editor_list = request_json(base_url, "GET", list_path, token=editor_token, organization_id=default_org_id)
     require(any(item.get("id") == entry_id for item in editor_list.get("data", [])), "editor entry list omitted the synthetic entry")
     editor_detail = request_json(base_url, "GET", entry_path, token=editor_token, organization_id=default_org_id)
@@ -685,6 +715,15 @@ def run_smoke(base_url: str, default_org_id: str, owner_email: str, owner_passwo
         organization_id=default_org_id,
         expected_status=403,
     )
+    request_json(
+        base_url,
+        "POST",
+        f"{revision_path}/1/restore",
+        body={"expected_version": 1},
+        token=viewer_token,
+        organization_id=default_org_id,
+        expected_status=403,
+    )
     request_json(base_url, "GET", revision_path, organization_id=default_org_id, expected_status=401)
     request_json(
         base_url,
@@ -703,11 +742,28 @@ def run_smoke(base_url: str, default_org_id: str, owner_email: str, owner_passwo
         base_url,
         "PUT",
         entry_path,
-        body={"data": version_two_data},
+        body={"data": version_two_data, "expected_version": 1},
         token=editor_token,
         organization_id=default_org_id,
     )
     require(version_two.get("version") == 2 and version_two.get("data") == version_two_data, "sequential content update did not save version 2")
+
+    stale_put_data = {"title": f"Synthetic stale write {nonce}", "slug": initial_data["slug"]}
+    request_json(
+        base_url,
+        "PUT",
+        entry_path,
+        body={"data": stale_put_data, "expected_version": 1},
+        token=editor_token,
+        organization_id=default_org_id,
+        expected_status=409,
+    )
+    after_stale_put = request_json(base_url, "GET", entry_path, token=editor_token, organization_id=default_org_id)
+    require(
+        after_stale_put.get("version") == 2 and after_stale_put.get("data") == version_two_data,
+        "stale expected_version PUT changed the entry",
+    )
+    print("PASS: optional PUT expected_version rejects stale writes and preserves the entry")
 
     payloads = [
         {"title": f"Synthetic concurrent A {nonce}", "slug": initial_data["slug"]},
@@ -838,6 +894,382 @@ def run_smoke(base_url: str, default_org_id: str, owner_email: str, owner_passwo
     versions_after_no_op = assert_revision_history(base_url, editor_token, default_org_id, type_slug, entry_id, [4, 3, 2, 1])
     require(len(versions_after_no_op) == 4, "no-op PUT created a payload revision")
 
+    request_json(
+        base_url,
+        "POST",
+        f"{revision_path}/2/restore",
+        body={"expected_version": 5},
+        token=editor_token,
+        organization_id=second_org_id,
+        expected_status=404,
+    )
+    after_cross_tenant_restore = request_json(
+        base_url, "GET", entry_path, token=editor_token, organization_id=default_org_id
+    )
+    require(
+        after_cross_tenant_restore.get("version") == 5
+        and after_cross_tenant_restore.get("data") == latest_payload,
+        "an organization switch exposed or changed another organization's entry",
+    )
+    after_foreign_entry = request_json(
+        base_url, "GET", foreign_entry_path, token=editor_token, organization_id=second_org_id
+    )
+    require(
+        after_foreign_entry.get("id") == foreign_entry["id"]
+        and after_foreign_entry.get("version") == 1
+        and after_foreign_entry.get("data") == foreign_entry["data"],
+        "a cross-tenant restore attempt changed the second organization's entry",
+    )
+
+    restore_failure_marker = f"restore-rollback-{nonce}"
+    restore_poison_version = install_revision_conflict_fixture(
+        os.environ["ZINHAR_HTTP_TEST_DATABASE_URL"],
+        default_org_id,
+        entry_id,
+        editor_id,
+        restore_failure_marker,
+        "restore",
+    )
+    try:
+        require(
+            restore_poison_version == after_cross_tenant_restore["version"] + 1,
+            "restore-conflict fixture targeted the wrong next version",
+        )
+        request_json(
+            base_url,
+            "POST",
+            f"{revision_path}/2/restore",
+            body={"expected_version": 5},
+            token=editor_token,
+            organization_id=default_org_id,
+            expected_status=409,
+        )
+        after_failed_restore = request_json(
+            base_url, "GET", entry_path, token=editor_token, organization_id=default_org_id
+        )
+        require(
+            after_failed_restore.get("version") == 5
+            and after_failed_restore.get("data") == latest_payload,
+            "failed restore revision capture did not roll back the entry payload and version",
+        )
+        failed_restore_history = request_json(
+            base_url, "GET", revision_path, token=editor_token, organization_id=default_org_id
+        )
+        require(
+            [item.get("version") for item in failed_restore_history.get("data", [])]
+            == [restore_poison_version, 4, 3, 2, 1],
+            "failed restore changed its preexisting revision history",
+        )
+        failed_restore_audit = request_json(
+            base_url,
+            "GET",
+            "/api/organizations/current/audit-logs?limit=100",
+            token=owner_token,
+            organization_id=default_org_id,
+        )
+        require(
+            not any(
+                item.get("action") == "content.entry.revision.restore"
+                and item.get("entity_id") == entry_id
+                for item in failed_restore_audit
+            ),
+            "failed restore left an audit event behind",
+        )
+    finally:
+        remove_revision_conflict_fixture(
+            os.environ["ZINHAR_HTTP_TEST_DATABASE_URL"],
+            default_org_id,
+            entry_id,
+            restore_poison_version,
+            restore_failure_marker,
+            "restore",
+        )
+    assert_revision_history(base_url, editor_token, default_org_id, type_slug, entry_id, [4, 3, 2, 1])
+    print("PASS: viewer and switched-organization restores are denied, and failed restore capture rolls back cleanly")
+
+    restored = request_json(
+        base_url,
+        "POST",
+        f"{revision_path}/2/restore",
+        body={"expected_version": 5},
+        token=editor_token,
+        organization_id=default_org_id,
+    )
+    require(
+        restored.get("version") == 6
+        and restored.get("status") == "draft"
+        and restored.get("data") == version_two_data,
+        "revision restore did not create a new draft version from the selected payload",
+    )
+    request_json(
+        base_url,
+        "POST",
+        f"{revision_path}/999999/restore",
+        body={"expected_version": 6},
+        token=editor_token,
+        organization_id=default_org_id,
+        expected_status=404,
+    )
+    after_missing_revision_restore = request_json(
+        base_url, "GET", entry_path, token=editor_token, organization_id=default_org_id
+    )
+    require(
+        after_missing_revision_restore.get("version") == 6
+        and after_missing_revision_restore.get("data") == version_two_data,
+        "missing revision restore changed the entry",
+    )
+    restore_revision = request_json(
+        base_url,
+        "GET",
+        f"{revision_path}/6",
+        token=editor_token,
+        organization_id=default_org_id,
+    )
+    require(
+        restore_revision.get("source") == "restore" and restore_revision.get("data") == version_two_data,
+        "restored payload was not captured as a fresh restore revision",
+    )
+    restored_history = assert_revision_history(
+        base_url,
+        editor_token,
+        default_org_id,
+        type_slug,
+        entry_id,
+        [6, 4, 3, 2, 1],
+        {6: "restore"},
+    )
+    require(restored_history[0].get("source") == "restore", "restore source was absent from revision metadata")
+
+    request_json(
+        base_url,
+        "POST",
+        f"{revision_path}/1/restore",
+        body={"expected_version": 5},
+        token=editor_token,
+        organization_id=default_org_id,
+        expected_status=409,
+    )
+    request_json(
+        base_url,
+        "PUT",
+        entry_path,
+        body={"data": stale_put_data, "expected_version": 5},
+        token=editor_token,
+        organization_id=default_org_id,
+        expected_status=409,
+    )
+    after_stale_restore = request_json(base_url, "GET", entry_path, token=editor_token, organization_id=default_org_id)
+    require(
+        after_stale_restore.get("version") == 6 and after_stale_restore.get("data") == version_two_data,
+        "stale restore or stale save changed the current entry",
+    )
+
+    current_fields = content_type["fields"]
+    request_json(
+        base_url,
+        "PUT",
+        f"/api/content-types/{content_type['id']}",
+        body={
+            "name": content_type["name"],
+            "slug": content_type["slug"],
+            "fields": {"fields": [{"name": "slug", "label": "Slug", "type": "slug", "required": True}]},
+        },
+        token=editor_token,
+        organization_id=default_org_id,
+    )
+    request_json(
+        base_url,
+        "POST",
+        f"{revision_path}/2/restore",
+        body={"expected_version": 6},
+        token=editor_token,
+        organization_id=default_org_id,
+        expected_status=422,
+    )
+    after_incompatible_restore = request_json(base_url, "GET", entry_path, token=editor_token, organization_id=default_org_id)
+    require(
+        after_incompatible_restore.get("version") == 6 and after_incompatible_restore.get("data") == version_two_data,
+        "incompatible historical fields changed the current entry",
+    )
+    request_json(
+        base_url,
+        "PUT",
+        f"/api/content-types/{content_type['id']}",
+        body={"name": content_type["name"], "slug": content_type["slug"], "fields": current_fields},
+        token=editor_token,
+        organization_id=default_org_id,
+    )
+    version_seven_data = {"title": f"Synthetic current after restore {nonce}", "slug": initial_data["slug"]}
+    version_seven = request_json(
+        base_url,
+        "PUT",
+        entry_path,
+        body={"data": version_seven_data, "expected_version": 6},
+        token=editor_token,
+        organization_id=default_org_id,
+    )
+    require(version_seven.get("version") == 7 and version_seven.get("data") == version_seven_data, "current expected_version PUT failed after restore")
+    assert_revision_history(
+        base_url,
+        editor_token,
+        default_org_id,
+        type_slug,
+        entry_id,
+        [7, 6, 4, 3, 2, 1],
+        {6: "restore"},
+    )
+
+    media_type = request_json(
+        base_url,
+        "POST",
+        "/api/content-types",
+        body={
+            "name": f"Synthetic Media Reference {nonce}",
+            "slug": f"v4-media-ref-{nonce}",
+            "fields": {"fields": [{"name": "asset", "type": "media", "allowed_types": ["image/*"]}]},
+        },
+        token=editor_token,
+        organization_id=default_org_id,
+    )
+    media_type_slug = media_type["slug"]
+    missing_media_data = {"asset": str(uuid.uuid4())}
+    media_entry = request_json(
+        base_url,
+        "POST",
+        f"/api/entries/{urllib.parse.quote(media_type_slug, safe='')}",
+        body={"data": missing_media_data},
+        token=editor_token,
+        organization_id=default_org_id,
+    )
+    media_entry_path = f"/api/entries/{urllib.parse.quote(media_type_slug, safe='')}/{media_entry['id']}"
+    request_json(
+        base_url,
+        "POST",
+        f"{media_entry_path}/revisions/1/restore",
+        body={"expected_version": 1},
+        token=editor_token,
+        organization_id=default_org_id,
+        expected_status=422,
+    )
+    after_missing_media = request_json(base_url, "GET", media_entry_path, token=editor_token, organization_id=default_org_id)
+    require(after_missing_media.get("version") == 1 and after_missing_media.get("data") == missing_media_data, "missing media reference changed the entry during restore")
+
+    relation_type = request_json(
+        base_url,
+        "POST",
+        "/api/content-types",
+        body={
+            "name": f"Synthetic Relation Reference {nonce}",
+            "slug": f"v4-relation-ref-{nonce}",
+            "fields": {"fields": [{"name": "related", "type": "relation", "target_type": type_slug}]},
+        },
+        token=editor_token,
+        organization_id=default_org_id,
+    )
+    relation_type_slug = relation_type["slug"]
+    valid_relation_data = {"related": entry_id}
+    valid_relation_entry = request_json(
+        base_url,
+        "POST",
+        f"/api/entries/{urllib.parse.quote(relation_type_slug, safe='')}",
+        body={"data": valid_relation_data},
+        token=editor_token,
+        organization_id=default_org_id,
+    )
+    valid_relation_path = f"/api/entries/{urllib.parse.quote(relation_type_slug, safe='')}/{valid_relation_entry['id']}"
+    valid_relation_restore = request_json(
+        base_url,
+        "POST",
+        f"{valid_relation_path}/revisions/1/restore",
+        body={"expected_version": 1},
+        token=editor_token,
+        organization_id=default_org_id,
+    )
+    require(
+        valid_relation_restore.get("version") == 2
+        and valid_relation_restore.get("data") == valid_relation_data,
+        "restore rejected a valid same-organization relation reference",
+    )
+
+    missing_relation_data = {"related": str(uuid.uuid4())}
+    relation_entry = request_json(
+        base_url,
+        "POST",
+        f"/api/entries/{urllib.parse.quote(relation_type_slug, safe='')}",
+        body={"data": missing_relation_data},
+        token=editor_token,
+        organization_id=default_org_id,
+    )
+    relation_entry_path = f"/api/entries/{urllib.parse.quote(relation_type_slug, safe='')}/{relation_entry['id']}"
+    request_json(
+        base_url,
+        "POST",
+        f"{relation_entry_path}/revisions/1/restore",
+        body={"expected_version": 1},
+        token=editor_token,
+        organization_id=default_org_id,
+        expected_status=422,
+    )
+    after_missing_relation = request_json(base_url, "GET", relation_entry_path, token=editor_token, organization_id=default_org_id)
+    require(after_missing_relation.get("version") == 1 and after_missing_relation.get("data") == missing_relation_data, "missing relation reference changed the entry during restore")
+
+    cross_tenant_relation_data = {"related": foreign_entry["id"]}
+    cross_tenant_relation = request_json(
+        base_url,
+        "POST",
+        f"/api/entries/{urllib.parse.quote(relation_type_slug, safe='')}",
+        body={"data": cross_tenant_relation_data},
+        token=editor_token,
+        organization_id=default_org_id,
+    )
+    cross_tenant_relation_path = f"/api/entries/{urllib.parse.quote(relation_type_slug, safe='')}/{cross_tenant_relation['id']}"
+    request_json(
+        base_url,
+        "POST",
+        f"{cross_tenant_relation_path}/revisions/1/restore",
+        body={"expected_version": 1},
+        token=editor_token,
+        organization_id=default_org_id,
+        expected_status=422,
+    )
+    after_cross_tenant_reference_restore = request_json(
+        base_url,
+        "GET",
+        cross_tenant_relation_path,
+        token=editor_token,
+        organization_id=default_org_id,
+    )
+    require(
+        after_cross_tenant_reference_restore.get("version") == 1
+        and after_cross_tenant_reference_restore.get("data") == cross_tenant_relation_data,
+        "cross-tenant relation reference changed the entry during restore",
+    )
+    print("PASS: draft restore validates the current schema and same-organization media/relation references")
+
+    audit_logs = request_json(
+        base_url,
+        "GET",
+        "/api/organizations/current/audit-logs?limit=100",
+        token=owner_token,
+        organization_id=default_org_id,
+    )
+    restore_audit = next(
+        (
+            item
+            for item in audit_logs
+            if item.get("action") == "content.entry.revision.restore" and item.get("entity_id") == entry_id
+        ),
+        None,
+    )
+    require(
+        restore_audit is not None
+        and restore_audit.get("metadata", {}).get("source_version") == 2
+        and restore_audit.get("metadata", {}).get("restored_version") == 6
+        and "data" not in restore_audit.get("metadata", {}),
+        "restore audit event was absent or contained payload data",
+    )
+    print("PASS: restore records an atomic metadata-only audit event")
+
     review = request_json(
         base_url,
         "POST",
@@ -845,7 +1277,25 @@ def run_smoke(base_url: str, default_org_id: str, owner_email: str, owner_passwo
         token=editor_token,
         organization_id=default_org_id,
     )
-    require(review.get("version") == 6 and review.get("status") == "pending_review", "workflow transition to review did not advance the entry counter")
+    require(review.get("version") == 8 and review.get("status") == "pending_review", "workflow transition to review did not advance the entry counter")
+    request_json(
+        base_url,
+        "POST",
+        f"{revision_path}/2/restore",
+        body={"expected_version": 8},
+        token=editor_token,
+        organization_id=default_org_id,
+        expected_status=409,
+    )
+    after_pending_review_restore = request_json(
+        base_url, "GET", entry_path, token=editor_token, organization_id=default_org_id
+    )
+    require(
+        after_pending_review_restore.get("status") == "pending_review"
+        and after_pending_review_restore.get("version") == 8
+        and after_pending_review_restore.get("data") == version_seven_data,
+        "revision restore changed an entry pending review",
+    )
     published = request_json(
         base_url,
         "POST",
@@ -853,19 +1303,45 @@ def run_smoke(base_url: str, default_org_id: str, owner_email: str, owner_passwo
         token=editor_token,
         organization_id=default_org_id,
     )
-    require(published.get("version") == 7 and published.get("status") == "published", "editor could not publish the synthetic review entry")
-    revisions_after_workflow = assert_revision_history(base_url, editor_token, default_org_id, type_slug, entry_id, [4, 3, 2, 1])
-    require(len(revisions_after_workflow) == 4, "no-op or workflow-only transitions created a payload revision")
+    require(published.get("version") == 9 and published.get("status") == "published", "editor could not publish the synthetic review entry")
+    revisions_after_workflow = assert_revision_history(
+        base_url,
+        editor_token,
+        default_org_id,
+        type_slug,
+        entry_id,
+        [7, 6, 4, 3, 2, 1],
+        {6: "restore"},
+    )
+    require(len(revisions_after_workflow) == 6, "no-op or workflow-only transitions created a payload revision")
     print("PASS: unchanged PUT, review and publish advance the entry counter without adding payload revisions")
 
     public_list = request_json(base_url, "GET", f"/api/v1/content/{encoded_type}")
     public_item = next((item for item in public_list.get("data", []) if item.get("id") == entry_id), None)
     require(public_item is not None, "public delivery list omitted the published synthetic entry")
-    require(public_item.get("data") == latest_payload, "public delivery list did not return the published content")
+    require(public_item.get("data") == version_seven_data, "public delivery list did not return the published content")
     public_detail = request_json(base_url, "GET", f"/api/v1/content/{encoded_type}/{entry_id}")
-    require(public_detail.get("id") == entry_id and public_detail.get("data") == latest_payload, "public delivery detail did not return the published content")
+    require(public_detail.get("id") == entry_id and public_detail.get("data") == version_seven_data, "public delivery detail did not return the published content")
     assert_no_history_metadata(public_list)
     assert_no_history_metadata(public_detail)
+    request_json(
+        base_url,
+        "POST",
+        f"{revision_path}/2/restore",
+        body={"expected_version": 9},
+        token=editor_token,
+        organization_id=default_org_id,
+        expected_status=409,
+    )
+    after_published_restore = request_json(base_url, "GET", entry_path, token=editor_token, organization_id=default_org_id)
+    require(
+        after_published_restore.get("status") == "published"
+        and after_published_restore.get("version") == 9
+        and after_published_restore.get("data") == version_seven_data,
+        "revision restore changed a published entry",
+    )
+    public_after_rejected_restore = request_json(base_url, "GET", f"/api/v1/content/{encoded_type}/{entry_id}")
+    require(public_after_rejected_restore.get("data") == version_seven_data, "rejected published restore changed public delivery")
     print("PASS: public list/detail expose published content without revision history metadata")
 
 
@@ -909,7 +1385,7 @@ def main(arguments: list[str]) -> int:
     require(ready.get("status") == "ready", "the local API readiness check did not report ready")
     default_org_id = str(uuid.UUID(str(_default_organization_from_seed(database_url))))
     run_smoke(base_url, default_org_id, owner_email, owner_password)
-    print("PASS: all authenticated Phase B HTTP smoke checks completed against disposable synthetic data")
+    print("PASS: all authenticated Phase B/C HTTP smoke checks completed against disposable synthetic data")
     print("NOTE: retain or discard this entire disposable test database; no API-created data was deleted.")
     return 0
 

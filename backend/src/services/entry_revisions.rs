@@ -41,6 +41,31 @@ pub struct EntryRevisionResponse {
     pub created_by: Option<Uuid>,
 }
 
+#[derive(Clone, Copy)]
+enum RevisionSource {
+    ContentChange,
+    Restore,
+}
+
+impl RevisionSource {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::ContentChange => "content_change",
+            Self::Restore => "restore",
+        }
+    }
+}
+
+struct RevisionInsert<'a> {
+    organization_id: Uuid,
+    entry_id: Uuid,
+    version: i32,
+    data: &'a serde_json::Value,
+    field_schema: &'a serde_json::Value,
+    created_by: Option<Uuid>,
+    source: RevisionSource,
+}
+
 pub async fn capture_content_change(
     tx: &mut Transaction<'_, Postgres>,
     organization_id: Uuid,
@@ -50,24 +75,68 @@ pub async fn capture_content_change(
     field_schema: &serde_json::Value,
     created_by: Option<Uuid>,
 ) -> Result<(), sqlx::Error> {
+    insert_revision(
+        tx,
+        RevisionInsert {
+            organization_id,
+            entry_id,
+            version,
+            data,
+            field_schema,
+            created_by,
+            source: RevisionSource::ContentChange,
+        },
+    )
+    .await
+}
+
+pub async fn capture_restore(
+    tx: &mut Transaction<'_, Postgres>,
+    organization_id: Uuid,
+    entry_id: Uuid,
+    version: i32,
+    data: &serde_json::Value,
+    field_schema: &serde_json::Value,
+    created_by: Option<Uuid>,
+) -> Result<(), sqlx::Error> {
+    insert_revision(
+        tx,
+        RevisionInsert {
+            organization_id,
+            entry_id,
+            version,
+            data,
+            field_schema,
+            created_by,
+            source: RevisionSource::Restore,
+        },
+    )
+    .await
+}
+
+async fn insert_revision(
+    tx: &mut Transaction<'_, Postgres>,
+    revision: RevisionInsert<'_>,
+) -> Result<(), sqlx::Error> {
     sqlx::query(
         r#"
         INSERT INTO content_entry_revisions (
           organization_id, entry_id, version, data, field_schema, source, created_by
         )
-        VALUES ($1, $2, $3, $4, $5, 'content_change', $6)
+        VALUES ($1, $2, $3, $4, $5, $6, $7)
         "#,
     )
-    .bind(organization_id)
-    .bind(entry_id)
-    .bind(version)
-    .bind(data)
-    .bind(field_schema)
-    .bind(created_by)
+    .bind(revision.organization_id)
+    .bind(revision.entry_id)
+    .bind(revision.version)
+    .bind(revision.data)
+    .bind(revision.field_schema)
+    .bind(revision.source.as_str())
+    .bind(revision.created_by)
     .execute(&mut **tx)
     .await?;
 
-    trim_entry(tx, organization_id, entry_id).await
+    trim_entry(tx, revision.organization_id, revision.entry_id).await
 }
 
 async fn trim_entry(

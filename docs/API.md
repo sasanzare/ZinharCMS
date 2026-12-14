@@ -55,9 +55,10 @@ Use the access token as `Authorization: Bearer <token>` for protected endpoints.
 | `GET` | `/api/entries/{type_slug}` | List entries with `page`, `per_page`, `status`, `sort` |
 | `POST` | `/api/entries/{type_slug}` | Create entry and validate against field schema |
 | `GET` | `/api/entries/{type_slug}/{id}` | Get entry |
-| `PUT` | `/api/entries/{type_slug}/{id}` | Update entry and increment version |
+| `PUT` | `/api/entries/{type_slug}/{id}` | Update entry and increment version; optional `expected_version` rejects stale saves with HTTP 409 while omission preserves older clients |
 | `GET` | `/api/entries/{type_slug}/{id}/revisions` | List saved revision metadata; optional `before_version`, `limit` (default 20, maximum 50) |
 | `GET` | `/api/entries/{type_slug}/{id}/revisions/{version}` | Get one saved revision payload |
+| `POST` | `/api/entries/{type_slug}/{id}/revisions/{version}/restore` | Restore a revision as a new draft version; requires `{ "expected_version": n }` |
 | `DELETE` | `/api/entries/{type_slug}/{id}` | Delete entry; admin/editor |
 | `POST` | `/api/entries/{type_slug}/{id}/submit-review` | Move draft entry to pending review |
 | `POST` | `/api/entries/{type_slug}/{id}/publish` | Publish entry; admin/editor |
@@ -83,8 +84,17 @@ Revision rows do not count toward content quotas. The list response contains
 `data` metadata rows (`version`, `source`, `captured_at`, `created_by`) and a
 `next_cursor` version or `null`; pass that version as `before_version` for the
 next page. The detail response includes `data` with the saved payload and
-`field_schema` as it existed when that payload was recorded. Restore
-and comparison actions are not part of this API phase.
+`field_schema` as it existed when that payload was recorded. Only organization
+entry writers can read or restore revisions. A restore is permitted only while
+the current entry is a draft and only when its supplied `expected_version`
+matches the locked current version. The payload is validated against the
+current content type, including required fields, field types, and tenant-local
+media/relation references. Removed fields or missing references return HTTP 422
+without changing the entry. A stale version or non-draft entry returns HTTP
+409. A successful restore increments the version, records a new `restore`
+revision, and writes an audit event in the same transaction. Restore cannot
+change publication status, does not alter public delivery, and does not trigger
+publish/unpublish webhooks. Retrying with the old expected version returns 409.
 
 ## Media
 
