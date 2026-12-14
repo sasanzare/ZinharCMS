@@ -1,6 +1,7 @@
 pub mod audit;
 pub mod cache;
 pub mod email;
+pub mod entry_revisions;
 pub mod entry_validation;
 pub mod ga_readiness;
 pub mod hardening;

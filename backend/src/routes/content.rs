@@ -14,7 +14,7 @@ use crate::middleware::tenant::TenantContext;
 use crate::plugins;
 use crate::routes::delivery;
 use crate::services::entry_validation::{is_valid_slug, parse_fields, validate_entry_data};
-use crate::services::{audit, quota, rbac, rls, security, webhooks, workflow};
+use crate::services::{audit, entry_revisions, quota, rbac, rls, security, webhooks, workflow};
 use crate::state::AppState;
 
 pub fn router() -> Router<AppState> {
@@ -36,6 +36,14 @@ pub fn router() -> Router<AppState> {
         .route(
             "/api/entries/{type_slug}/{id}",
             get(get_entry).put(update_entry).delete(delete_entry),
+        )
+        .route(
+            "/api/entries/{type_slug}/{id}/revisions",
+            get(list_entry_revisions),
+        )
+        .route(
+            "/api/entries/{type_slug}/{id}/revisions/{version}",
+            get(get_entry_revision),
         )
         .route(
             "/api/entries/{type_slug}/{id}/submit-review",
@@ -105,6 +113,12 @@ pub struct EntryListResponse {
     pub data: Vec<ContentEntryResponse>,
     pub page: i64,
     pub per_page: i64,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct EntryRevisionListQuery {
+    pub before_version: Option<i32>,
+    pub limit: Option<i64>,
 }
 
 #[utoipa::path(
@@ -377,7 +391,6 @@ pub async fn create_entry(
     Path(type_slug): Path<String>,
     Json(payload): Json<EntryRequest>,
 ) -> Result<Json<ContentEntryResponse>, AppError> {
-    let mut db = rls::tenant_connection(&state.db, &tenant).await?;
     rbac::require_org_entry_writer(&tenant.role)?;
     quota::ensure_content_capacity(&state.db, &tenant).await?;
     let content_type = load_content_type_by_slug(&state, &tenant, &type_slug).await?;
@@ -393,6 +406,7 @@ pub async fn create_entry(
     let data = security::sanitize_entry_data(&fields, data);
     validate_entry_data(&fields, &data)?;
 
+    let mut tx = rls::begin_tenant_transaction(&state.db, &tenant).await?;
     let row = sqlx::query_as::<_, ContentEntryResponse>(
         r#"
         INSERT INTO content_entries (organization_id, type_id, data, author_id)
@@ -412,8 +426,19 @@ pub async fn create_entry(
     .bind(content_type.id)
     .bind(data)
     .bind(claims.sub)
-    .fetch_one(db.as_mut())
+    .fetch_one(&mut *tx)
     .await?;
+    entry_revisions::capture_content_change(
+        &mut tx,
+        tenant.organization_id,
+        row.id,
+        row.version,
+        &row.data,
+        &content_type.fields,
+        row.author_id,
+    )
+    .await?;
+    tx.commit().await?;
 
     Ok(Json(row))
 }
@@ -454,7 +479,6 @@ pub async fn update_entry(
     Path((type_slug, id)): Path<(String, Uuid)>,
     Json(payload): Json<EntryRequest>,
 ) -> Result<Json<ContentEntryResponse>, AppError> {
-    let mut db = rls::tenant_connection(&state.db, &tenant).await?;
     rbac::require_org_entry_writer(&tenant.role)?;
     let content_type = load_content_type_by_slug(&state, &tenant, &type_slug).await?;
     let fields = parse_fields(&content_type.fields)?;
@@ -468,6 +492,22 @@ pub async fn update_entry(
     .await?;
     let data = security::sanitize_entry_data(&fields, data);
     validate_entry_data(&fields, &data)?;
+
+    let mut tx = rls::begin_tenant_transaction(&state.db, &tenant).await?;
+    let previous_data = sqlx::query_scalar::<_, Value>(
+        r#"
+        SELECT data
+        FROM content_entries
+        WHERE id = $1 AND type_id = $2 AND organization_id = $3
+        FOR UPDATE
+        "#,
+    )
+    .bind(id)
+    .bind(content_type.id)
+    .bind(tenant.organization_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    let content_changed = entry_revisions::payload_changed(&previous_data, &data);
 
     let row = sqlx::query_as::<_, ContentEntryResponse>(
         r#"
@@ -491,14 +531,147 @@ pub async fn update_entry(
     .bind(content_type.id)
     .bind(data)
     .bind(tenant.organization_id)
-    .fetch_one(db.as_mut())
+    .fetch_one(&mut *tx)
     .await?;
+
+    if content_changed {
+        entry_revisions::capture_content_change(
+            &mut tx,
+            tenant.organization_id,
+            row.id,
+            row.version,
+            &row.data,
+            &content_type.fields,
+            Some(claims.sub),
+        )
+        .await?;
+    }
+    tx.commit().await?;
 
     if row.status == "published" {
         delivery::invalidate_content_cache(&state, tenant.organization_id, &type_slug).await;
     }
 
     Ok(Json(row))
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/entries/{type_slug}/{id}/revisions",
+    tag = "entries",
+    params(
+        ("type_slug" = String, Path, description = "Content type slug"),
+        ("id" = Uuid, Path, description = "Entry id"),
+        ("before_version" = Option<i32>, Query, description = "Return revisions with a lower version"),
+        ("limit" = Option<i64>, Query, description = "Maximum revisions to return, from 1 to 50")
+    ),
+    responses((status = 200, description = "Entry revision metadata", body = entry_revisions::EntryRevisionListResponse))
+)]
+pub async fn list_entry_revisions(
+    State(state): State<AppState>,
+    Extension(tenant): Extension<TenantContext>,
+    Path((type_slug, id)): Path<(String, Uuid)>,
+    Query(query): Query<EntryRevisionListQuery>,
+) -> Result<Json<entry_revisions::EntryRevisionListResponse>, AppError> {
+    rbac::require_org_entry_writer(&tenant.role)?;
+    if query.before_version.is_some_and(|version| version < 1) {
+        return Err(AppError::Validation(
+            "before_version must be positive".to_owned(),
+        ));
+    }
+    let limit = query.limit.unwrap_or(20).clamp(1, 50);
+    load_entry(&state, &tenant, &type_slug, id).await?;
+
+    let mut db = rls::tenant_connection(&state.db, &tenant).await?;
+    let mut rows = sqlx::query_as::<_, entry_revisions::EntryRevisionSummary>(
+        r#"
+        SELECT revision.version, revision.source, revision.captured_at, revision.created_by
+        FROM content_entry_revisions revision
+        JOIN content_entries entry
+          ON entry.id = revision.entry_id
+         AND entry.organization_id = revision.organization_id
+        JOIN content_types content_type
+          ON content_type.id = entry.type_id
+         AND content_type.organization_id = entry.organization_id
+        WHERE revision.organization_id = $1
+          AND revision.entry_id = $2
+          AND content_type.slug = $3
+          AND revision.captured_at >= now() - interval '90 days'
+          AND ($4::integer IS NULL OR revision.version < $4)
+        ORDER BY revision.version DESC
+        LIMIT $5
+        "#,
+    )
+    .bind(tenant.organization_id)
+    .bind(id)
+    .bind(&type_slug)
+    .bind(query.before_version)
+    .bind(limit + 1)
+    .fetch_all(db.as_mut())
+    .await?;
+
+    let next_cursor = if rows.len() as i64 > limit {
+        rows.truncate(limit as usize);
+        rows.last().map(|row| row.version)
+    } else {
+        None
+    };
+
+    Ok(Json(entry_revisions::EntryRevisionListResponse {
+        data: rows,
+        next_cursor,
+    }))
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/entries/{type_slug}/{id}/revisions/{version}",
+    tag = "entries",
+    params(
+        ("type_slug" = String, Path, description = "Content type slug"),
+        ("id" = Uuid, Path, description = "Entry id"),
+        ("version" = i32, Path, description = "Entry version")
+    ),
+    responses((status = 200, description = "Entry revision payload", body = entry_revisions::EntryRevisionResponse))
+)]
+pub async fn get_entry_revision(
+    State(state): State<AppState>,
+    Extension(tenant): Extension<TenantContext>,
+    Path((type_slug, id, version)): Path<(String, Uuid, i32)>,
+) -> Result<Json<entry_revisions::EntryRevisionResponse>, AppError> {
+    rbac::require_org_entry_writer(&tenant.role)?;
+    if version < 1 {
+        return Err(AppError::Validation("version must be positive".to_owned()));
+    }
+    load_entry(&state, &tenant, &type_slug, id).await?;
+
+    let mut db = rls::tenant_connection(&state.db, &tenant).await?;
+    let revision = sqlx::query_as::<_, entry_revisions::EntryRevisionResponse>(
+        r#"
+        SELECT revision.version, revision.data, revision.field_schema, revision.source,
+               revision.captured_at, revision.created_by
+        FROM content_entry_revisions revision
+        JOIN content_entries entry
+          ON entry.id = revision.entry_id
+         AND entry.organization_id = revision.organization_id
+        JOIN content_types content_type
+          ON content_type.id = entry.type_id
+         AND content_type.organization_id = entry.organization_id
+        WHERE revision.organization_id = $1
+          AND revision.entry_id = $2
+          AND revision.version = $3
+          AND content_type.slug = $4
+          AND revision.captured_at >= now() - interval '90 days'
+        "#,
+    )
+    .bind(tenant.organization_id)
+    .bind(id)
+    .bind(version)
+    .bind(&type_slug)
+    .fetch_one(db.as_mut())
+    .await?;
+
+    Ok(Json(revision))
 }
 
 #[utoipa::path(

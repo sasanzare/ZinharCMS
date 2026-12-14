@@ -56,6 +56,8 @@ Use the access token as `Authorization: Bearer <token>` for protected endpoints.
 | `POST` | `/api/entries/{type_slug}` | Create entry and validate against field schema |
 | `GET` | `/api/entries/{type_slug}/{id}` | Get entry |
 | `PUT` | `/api/entries/{type_slug}/{id}` | Update entry and increment version |
+| `GET` | `/api/entries/{type_slug}/{id}/revisions` | List saved revision metadata; optional `before_version`, `limit` (default 20, maximum 50) |
+| `GET` | `/api/entries/{type_slug}/{id}/revisions/{version}` | Get one saved revision payload |
 | `DELETE` | `/api/entries/{type_slug}/{id}` | Delete entry; admin/editor |
 | `POST` | `/api/entries/{type_slug}/{id}/submit-review` | Move draft entry to pending review |
 | `POST` | `/api/entries/{type_slug}/{id}/publish` | Publish entry; admin/editor |
@@ -66,6 +68,23 @@ Use the access token as `Authorization: Bearer <token>` for protected endpoints.
 
 Supported sort fields: `created_at`, `updated_at`, `published_at`.
 Example: `sort=created_at:desc`.
+
+Revision history is private to the active organization and requires an entry
+writer role (owner, admin, editor, or author). A revision stores the entry JSON
+payload and the content type field schema at creation or after a
+content-changing PUT. A PUT with an unchanged
+payload still advances the entry version but does not add a revision; workflow
+transitions also retain their existing version behavior without creating a
+payload revision. The migration records the current payload and version as a
+`baseline`, without inventing earlier history. At most 50 revisions per entry
+are retained and revisions older than 90 days are hidden and purged. Deleting
+an entry, its content type, or its organization cascades to its revisions.
+Revision rows do not count toward content quotas. The list response contains
+`data` metadata rows (`version`, `source`, `captured_at`, `created_by`) and a
+`next_cursor` version or `null`; pass that version as `before_version` for the
+next page. The detail response includes `data` with the saved payload and
+`field_schema` as it existed when that payload was recorded. Restore
+and comparison actions are not part of this API phase.
 
 ## Media
 

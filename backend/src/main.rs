@@ -7,7 +7,7 @@ use axum::http::{HeaderName, HeaderValue, Method, StatusCode};
 use cms_backend::config::Config;
 use cms_backend::db;
 use cms_backend::middleware::security::security_headers;
-use cms_backend::services::{password, rbac};
+use cms_backend::services::{entry_revisions, password, rbac};
 use cms_backend::state::AppState;
 use tower_http::compression::CompressionLayer;
 use tower_http::cors::CorsLayer;
@@ -34,6 +34,7 @@ async fn main() -> anyhow::Result<()> {
         .context("failed to seed default admin user")?;
     let redis =
         redis::Client::open(config.redis_url.as_str()).context("failed to create Redis client")?;
+    entry_revisions::start_retention_worker(db.clone());
     let state = AppState::new(config.clone(), db, redis);
 
     let cors_origin = HeaderValue::from_str(&config.cors_origin).context("invalid CORS_ORIGIN")?;
