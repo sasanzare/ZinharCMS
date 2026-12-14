@@ -469,6 +469,22 @@ input {
   border-bottom: 0;
 }
 
+.data-table.layout-comparison {
+  table-layout: fixed;
+  min-width: 0;
+  margin-block: 1rem;
+  overflow-wrap: anywhere;
+}
+
+.layout-comparison caption {
+  text-align: start;
+  font-weight: 600;
+}
+
+.layout-comparison th[scope="row"] {
+  text-transform: none;
+}
+
 .media-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));

@@ -13,6 +13,7 @@ import type { DragEndEvent, DragStartEvent } from "@dnd-kit/core";
 import { SortableContext, arrayMove, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { Copy, Edit3, Eye, GripVertical, History, Layers3, Plus, Save, Trash2, X } from "lucide-react";
 
+import { PageHistory } from "./PageHistory";
 import { StatusBadge } from "../components/StatusBadge";
 import { useI18n, workflowActionKey, workflowStatusKey, type MessageKey } from "../i18n";
 import { ApiError, api } from "../services/api";
@@ -430,7 +431,6 @@ export function PagesPage() {
   const [templates, setTemplates] = useState<MarketplaceInstallationResponse[]>([]);
   const [templatePreviews, setTemplatePreviews] = useState<Record<string, TemplatePreviewResponse>>({});
   const [templateBusy, setTemplateBusy] = useState<string | null>(null);
-  const [versions, setVersions] = useState<PageVersionResponse[]>([]);
   const [draft, setDraft] = useState<PageDraft>(createDraft);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [selectedPage, setSelectedPage] = useState<PageResponse | null>(null);
@@ -542,16 +542,6 @@ export function PagesPage() {
     return () => window.clearTimeout(timeout);
   }, [draft, dirty, saving]);
 
-  async function loadVersions(page: PageResponse) {
-    setSelectedPage(page);
-    setVersions([]);
-    try {
-      setVersions(await api.pages.versions(page.id));
-    } catch (caught) {
-      setError(caught instanceof ApiError ? caught.message : t("pages.error.loadVersions"));
-    }
-  }
-
   function mutatePageJson(updater: (pageJson: PageJson) => PageJson) {
     setDraft((current) => ({ ...current, pageJson: normalizePageJson(updater(normalizePageJson(current.pageJson))) }));
     setDirty(true);
@@ -564,14 +554,13 @@ export function PagesPage() {
     setSelectedNodeId(nextDraft.pageJson.layout.children?.[0]?.id ?? null);
     setDirty(false);
     setAutoSaveState("pages.builder.manualSave");
-    void loadVersions(page);
+    setSelectedPage(page);
   }
 
   function resetDraft() {
     setDraft(createDraft());
     setSelectedNodeId(null);
     setSelectedPage(null);
-    setVersions([]);
     setDirty(false);
     setAutoSaveState("pages.builder.manualSave");
   }
@@ -682,7 +671,6 @@ export function PagesPage() {
       await api.pages.delete(page.id);
       if (selectedPage?.id === page.id) {
         setSelectedPage(null);
-        setVersions([]);
       }
       if (draft.id === page.id) resetDraft();
       await load();
@@ -696,8 +684,7 @@ export function PagesPage() {
     try {
       const restored = await api.pages.restore(version.page_id, version.version);
       editPage(restored);
-      await load(restored.id);
-      await loadVersions(restored);
+      await load();
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : t("pages.error.restore"));
     }
@@ -904,7 +891,7 @@ export function PagesPage() {
                     <button className="icon-button" type="button" onClick={() => editPage(page)} aria-label={t("pages.edit")}>
                       <Edit3 size={16} aria-hidden="true" />
                     </button>
-                    <button className="icon-button" type="button" onClick={() => void loadVersions(page)} aria-label={t("pages.showVersions")}>
+                    <button className="icon-button" type="button" onClick={() => setSelectedPage({ ...page })} aria-label={t("pages.showVersions")}>
                       <History size={16} aria-hidden="true" />
                     </button>
                     <button className="icon-button" type="button" onClick={() => void copyPreviewUrl(page.id)} aria-label={t("pages.copyPreview")}>
@@ -929,43 +916,7 @@ export function PagesPage() {
         </table>
       </section>
 
-      {selectedPage && (
-        <section className="panel full-width-panel">
-          <div className="panel-header">
-            <div>
-              <h2>{t("pages.versionsTitle", { title: selectedPage.title })}</h2>
-              <span>{t("pages.snapshotsCount", { count: versions.length })}</span>
-            </div>
-          </div>
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>{t("common.version")}</th>
-                <th>{t("pages.snapshot")}</th>
-                <th>{t("common.actions")}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {versions.map((version) => (
-                <tr key={version.id}>
-                  <td>{version.version}</td>
-                  <td>{new Date(version.snapshot_at).toLocaleString()}</td>
-                  <td>
-                    <button className="secondary-button" type="button" onClick={() => void restoreVersion(version)}>
-                      Restore
-                    </button>
-                  </td>
-                </tr>
-              ))}
-              {versions.length === 0 && (
-                <tr>
-                  <td colSpan={3}>{t("pages.noSnapshots")}</td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </section>
-      )}
+      {selectedPage && <PageHistory key={selectedPage.id} page={selectedPage} onRestore={restoreVersion} />}
     </div>
   );
 }
