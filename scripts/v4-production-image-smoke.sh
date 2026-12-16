@@ -87,6 +87,10 @@ echo "Building the supported V3 production backend image from its pinned source"
 docker build --pull --file "$V3_SOURCE_DIR/backend/Dockerfile.prod" \
   --tag "$V3_BACKEND_IMAGE" "$V3_SOURCE_DIR/backend"
 
+echo "Pulling disposable PostgreSQL 16 and Redis 7 runtime images"
+docker pull postgres:16-alpine
+docker pull redis:7-alpine
+
 for image in "$V4_BACKEND_IMAGE" "$V4_FRONTEND_IMAGE" "$V3_BACKEND_IMAGE" postgres:16-alpine redis:7-alpine; do
   docker image inspect "$image" \
     --format='image={{.RepoTags}} id={{.Id}} platform={{.Os}}/{{.Architecture}} size_bytes={{.Size}}'
@@ -250,7 +254,7 @@ curl --silent --show-error --fail --max-time 5 "http://127.0.0.1:${frontend_port
 echo "Restoring the pre-upgrade backup to a separate database"
 create_database cms_restored
 docker exec "$POSTGRES_CONTAINER" env "PGPASSWORD=${DB_PASSWORD}" \
-  pg_restore --exit-on-error --no-owner --role="$DB_USER" \
+  pg_restore --exit-on-error --clean --if-exists --no-owner --role="$DB_USER" \
   --dbname=cms_restored "$BACKUP_IN_CONTAINER"
 assert_migration_version cms_restored 26
 test "$(db_query cms_restored "SELECT count(*) FROM content_entries WHERE id = '${ENTRY_ID}' AND data = '${EXPECTED_DATA}'::jsonb")" = 1 \
