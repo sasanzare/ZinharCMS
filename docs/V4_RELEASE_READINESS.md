@@ -4,6 +4,8 @@
 
 **Candidate:** `codex/v4-authoring-workflows` at `22e630d47a9dc4083326f7bbc8fe09ad5cf79330`
 
+**Production image rehearsal:** 2026-12-16 UTC, branch commit `4bdc02039b9f1cfacd82bf095e2b86c977485b3c` (application source unchanged since the review candidate)
+
 **Disposition:** The planned v4 candidate has passing CI, clean frontend build, dependency-audit, and synthetic feature/operations evidence. This review is not release or deployment approval. The exact release scope and owner go/no-go remain open; the application version stays `3.0.0`.
 
 ## Evidence on the candidate
@@ -18,6 +20,40 @@
 | Performance rehearsal | One synthetic fixture with 50 revisions and 10 KiB payloads reported p95s of about 412/502 ms and a 912 KiB response, within the plan's 750 ms / 1.5 MiB budgets. This is a bounded fixture result, not a production capacity claim. |
 
 The frontend build still emits a 658.05 kB minified JavaScript chunk warning. `npm ci` also warns that the `esbuild@0.28.1` install script is outside the configured `allowScripts` list; install, tests, typecheck, and build nevertheless passed. Track both when reviewing future frontend changes.
+
+## Production image rehearsal
+
+The staging-only [GitHub Actions run](https://github.com/sasanzare/ZinharCMS/actions/runs/49733596423) passed on `ubuntu-24.04` / `linux/amd64`, using Docker Engine 28.0.4 and Compose v2.38.2. It built the candidate's `Dockerfile.prod` backend and frontend, plus the pinned V3 backend at `01005fcded6e22deb12b3edf5c4ded92c46da3b6`. Build stages use `rust:1.96-bookworm` and `node:24-alpine`; the backend runtime is `debian:bookworm-slim` and frontend runtime is `nginx:1.27-alpine`.
+
+| Local image | Image ID | Platform | Size |
+| --- | --- | --- | ---: |
+| V4 backend, candidate `4bdc02039b9f1cfacd82bf095e2b86c977485b3c` | `sha256:a9a79b8979c4d4dd19b2ac2def9efedd56096f10adc74fae89cdb3871bc950f6` | `linux/amd64` | 122,648,721 bytes |
+| V4 frontend, candidate `4bdc02039b9f1cfacd82bf095e2b86c977485b3c` | `sha256:974f78ad299e8373cbdcac885b7bfd96e2efe7a7344773f1ed05ede5c43cbe2b` | `linux/amd64` | 49,024,783 bytes |
+| Pinned V3 backend | `sha256:a3ea24d64747f3235c40e70e843a47a2b1f0baf08ca1fce6439f6546c35aafe1` | `linux/amd64` | 122,276,793 bytes |
+| PostgreSQL 16.16 runtime | `sha256:1041b4d17c2e92c48f1a882907c9a8adc558a9662addf35f351b22e4f629d3ab` | `linux/amd64` | 306,872,231 bytes |
+| Redis 7.4.12 runtime | `sha256:bb8953020f6597e47d5d699a9910a25d77a69608dbd58e0f722940598ed85fc0` | `linux/amd64` | 39,567,277 bytes |
+
+Checks passed against disposable databases with synthetic content only:
+
+- A fresh V4 database reached migration 28 and passed readiness checks for PostgreSQL and Redis; the default organization and administrator were seeded.
+- The pinned V3 image brought a fresh database to migration 26. After inserting one synthetic published entry and taking a custom-format pre-upgrade backup, the V4 image upgraded the populated database to 28. The entry ID, JSON payload, published status, and version 7 were preserved, and migration 0027 recorded a version 7 baseline revision with the exact payload.
+- V4 public delivery returned the same synthetic payload and no revision metadata. The V4 frontend image served the built admin page.
+- The pre-upgrade backup restored into a separate database at migration 26. The pinned V3 image started against that restored database, passed readiness, and served the preserved entry. This verifies backup-based recovery; it does not test an in-place downgrade of the migrated database.
+
+The frontend image check asserted that Nginx served the built index over HTTP; it did not drive a browser-based authoring flow through the container.
+
+The [workflow](../.github/workflows/v4-staging-production-image-smoke.yml) validates `docker-compose.prod.yml` using a temporary synthetic environment file, then runs the [smoke script](../scripts/v4-production-image-smoke.sh) with the candidate SHA and pinned V3 checkout. To reproduce it from a checkout with that V3 revision at `.staging-v3`, run:
+
+```sh
+GITHUB_SHA=4bdc02039b9f1cfacd82bf095e2b86c977485b3c \
+V3_BASE_SHA=01005fcded6e22deb12b3edf5c4ded92c46da3b6 \
+V3_SOURCE_DIR=.staging-v3 \
+bash scripts/v4-production-image-smoke.sh
+```
+
+PostgreSQL, Redis, the HTTP probe, and both applications run on an internal Docker network without published ports. Cleanup removes the containers, network, and backup. The image IDs above are local Docker image IDs; no registry push or artifact publication occurred.
+
+This verifies the candidate's local production image build and synthetic fresh-install, upgrade, and backup-restore flow. It is not a production target test, does not validate upload-volume recovery or target-specific monitoring/operations, and does not authorize source publication, release, or deployment.
 
 ## Operator upgrade and rollback checklist
 
@@ -34,7 +70,7 @@ If rollback is needed, stop revision writes and restores, return to a compatible
 
 - The exact source-release scope and owner release go/no-go are not part of this review. Keep the version at `3.0.0`; do not infer publication or production approval from these checks.
 - No production or staging target was accessed. Target-specific backup, upload-volume, monitoring, support, and recovery ownership must be confirmed for any deployment. Automated backups and external monitoring are not provided by this repository.
-- A production container image was not rebuilt at this exact candidate in this review. If containers are the intended release artifact, build and inspect the candidate images and validate Compose configuration before deployment.
+- The production images were built and exercised in the synthetic rehearsal above. No image was pushed to a registry; any release registry and target-specific validation remain open.
 - Revision history begins at upgrade baseline; older payload history cannot be recovered. History is bounded to 50 revisions and 90 days and is excluded from content quotas. Permanent entity deletion cascades to revisions.
 - Model portability intentionally covers only its documented scalar subset; relationships, files, entries, tenant identifiers, and secrets are not transferred.
 
