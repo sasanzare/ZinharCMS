@@ -22,6 +22,7 @@ V3_API_CONTAINER="${RUN_PREFIX}-v3-api"
 V4_API_CONTAINER="${RUN_PREFIX}-v4-api"
 RESTORED_V3_API_CONTAINER="${RUN_PREFIX}-restored-v3-api"
 FRONTEND_CONTAINER="${RUN_PREFIX}-frontend"
+HTTP_CLIENT_CONTAINER="${RUN_PREFIX}-http-client"
 WORK_DIR="$(mktemp -d)"
 BACKUP_FILE="${WORK_DIR}/v3-upgrade.dump"
 BACKUP_IN_CONTAINER="/tmp/${RUN_PREFIX}-v3-upgrade.dump"
@@ -30,7 +31,8 @@ cleanup() {
   local status="$1"
   if (( status != 0 )); then
     for container in "$FRONTEND_CONTAINER" "$RESTORED_V3_API_CONTAINER" "$V4_API_CONTAINER" \
-      "$V3_API_CONTAINER" "$FRESH_API_CONTAINER" "$REDIS_CONTAINER" "$POSTGRES_CONTAINER"; do
+      "$V3_API_CONTAINER" "$FRESH_API_CONTAINER" "$HTTP_CLIENT_CONTAINER" \
+      "$REDIS_CONTAINER" "$POSTGRES_CONTAINER"; do
       if docker inspect "$container" >/dev/null 2>&1; then
         echo "--- logs: $container ---" >&2
         docker logs "$container" >&2 || true
@@ -38,7 +40,8 @@ cleanup() {
     done
   fi
   for container in "$FRONTEND_CONTAINER" "$RESTORED_V3_API_CONTAINER" "$V4_API_CONTAINER" \
-    "$V3_API_CONTAINER" "$FRESH_API_CONTAINER" "$REDIS_CONTAINER" "$POSTGRES_CONTAINER"; do
+    "$V3_API_CONTAINER" "$FRESH_API_CONTAINER" "$HTTP_CLIENT_CONTAINER" \
+    "$REDIS_CONTAINER" "$POSTGRES_CONTAINER"; do
     docker rm -f "$container" >/dev/null 2>&1 || true
   done
   docker network rm "$NETWORK" >/dev/null 2>&1 || true
@@ -90,14 +93,54 @@ docker build --pull --file "$V3_SOURCE_DIR/backend/Dockerfile.prod" \
 echo "Pulling disposable PostgreSQL 16 and Redis 7 runtime images"
 docker pull postgres:16-alpine
 docker pull redis:7-alpine
+docker pull python:3.13-alpine
 
-for image in "$V4_BACKEND_IMAGE" "$V4_FRONTEND_IMAGE" "$V3_BACKEND_IMAGE" postgres:16-alpine redis:7-alpine; do
+for image in "$V4_BACKEND_IMAGE" "$V4_FRONTEND_IMAGE" "$V3_BACKEND_IMAGE" \
+  postgres:16-alpine redis:7-alpine python:3.13-alpine; do
   docker image inspect "$image" \
     --format='image={{.RepoTags}} id={{.Id}} platform={{.Os}}/{{.Architecture}} size_bytes={{.Size}}'
 done
 
 echo "Starting disposable PostgreSQL 16 and Redis 7 on an internal-only Docker network"
 docker network create --internal "$NETWORK" >/dev/null
+cat > "${WORK_DIR}/http_smoke.py" <<'PY'
+import json
+import sys
+from urllib.request import urlopen
+
+operation, host = sys.argv[1:3]
+
+def get(path, port=8080):
+    with urlopen(f"http://{host}:{port}{path}", timeout=8) as response:
+        return response.read()
+
+if operation == "ready":
+    result = json.loads(get("/ready"))
+    checks = result.get("checks", [])
+    assert result.get("status") == "ready" and checks and all(c.get("ok") is True for c in checks), result
+elif operation == "v4-delivery":
+    result = json.loads(get("/api/v1/content/rehearsal-article/synthetic-v3-entry"))
+    expected = {"title": "Synthetic V3 entry", "body": "v3-to-v4 rehearsal payload", "slug": "synthetic-v3-entry"}
+    assert result["type_slug"] == "rehearsal-article"
+    assert result["version"] == 7
+    assert result["data"] == expected
+    assert not any("revision" in key.lower() for key in result)
+    print("Published synthetic entry delivered unchanged; no revision metadata")
+elif operation == "v3-delivery":
+    result = json.loads(get("/api/v1/content/rehearsal-article/synthetic-v3-entry"))
+    assert result["data"]["title"] == "Synthetic V3 entry"
+    assert result["data"]["body"] == "v3-to-v4 rehearsal payload"
+    print("Restored V3 application served the preserved synthetic entry")
+elif operation == "frontend":
+    body = get("/", 80).decode("utf-8")
+    assert "<title>ZinharCMS Admin</title>" in body
+    print("Frontend production image served its built application")
+else:
+    raise SystemExit(f"unknown HTTP smoke operation: {operation}")
+PY
+docker run --detach --name "$HTTP_CLIENT_CONTAINER" --network "$NETWORK" \
+  --volume "${WORK_DIR}:/test:ro" python:3.13-alpine \
+  python -c 'import time; time.sleep(86400)' >/dev/null
 docker run --detach --name "$POSTGRES_CONTAINER" --network "$NETWORK" --network-alias postgres \
   --env "POSTGRES_DB=cms_fresh" --env "POSTGRES_USER=$DB_USER" \
   --env "POSTGRES_PASSWORD=$DB_PASSWORD" postgres:16-alpine >/dev/null
@@ -117,26 +160,24 @@ done
 docker exec "$REDIS_CONTAINER" redis-cli ping 2>/dev/null | grep -qx PONG \
   || fail "disposable Redis did not become ready"
 
-free_port() {
-  python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()'
+http_smoke() {
+  docker exec "$HTTP_CLIENT_CONTAINER" python /test/http_smoke.py "$@"
 }
 start_api() {
-  local name="$1" image="$2" database="$3" port="$4"
+  local name="$1" image="$2" database="$3"
   docker run --detach --name "$name" --network "$NETWORK" \
-    --publish "127.0.0.1:${port}:8080" \
+    --network-alias "$name" \
     --env "DATABASE_URL=postgres://${DB_USER}:${DB_PASSWORD}@postgres:5432/${database}?sslmode=disable" \
     --env "REDIS_URL=redis://redis:6379" --env "JWT_SECRET=${JWT_SECRET}" \
     --env "CORS_ORIGIN=http://localhost:5173" --env "UPLOAD_DIR=/app/uploads" \
     --env "PORT=8080" "$image" >/dev/null
 }
 wait_for_api() {
-  local name="$1" port="$2" response
+  local name="$1"
   for _ in $(seq 1 120); do
-    if response="$(curl --silent --show-error --fail --max-time 3 "http://127.0.0.1:${port}/ready" 2>/dev/null)"; then
-      if printf '%s' "$response" | python3 -c 'import json,sys; d=json.load(sys.stdin); c=d.get("checks", []); sys.exit(0 if d.get("status") == "ready" and c and all(x.get("ok") is True for x in c) else 1)' 2>/dev/null; then
-        echo "Ready: ${name} at 127.0.0.1:${port}"
-        return 0
-      fi
+    if http_smoke ready "$name" >/dev/null 2>&1; then
+      echo "Ready: ${name} on the isolated Docker network"
+      return 0
     fi
     if ! docker inspect --format '{{.State.Running}}' "$name" 2>/dev/null | grep -qx true; then
       echo "Container stopped before readiness: ${name}" >&2
@@ -168,9 +209,8 @@ assert_migration_version() {
 }
 
 echo "Fresh install: starting V4 image against an empty database"
-fresh_port="$(free_port)"
-start_api "$FRESH_API_CONTAINER" "$V4_BACKEND_IMAGE" cms_fresh "$fresh_port"
-wait_for_api "$FRESH_API_CONTAINER" "$fresh_port"
+start_api "$FRESH_API_CONTAINER" "$V4_BACKEND_IMAGE" cms_fresh
+wait_for_api "$FRESH_API_CONTAINER"
 assert_migration_version cms_fresh 28
 test "$(db_query cms_fresh "SELECT count(*) FROM users WHERE email = 'admin@example.com'")" = 1 \
   || fail "fresh install did not seed its default administrator"
@@ -181,9 +221,8 @@ docker rm -f "$FRESH_API_CONTAINER" >/dev/null
 
 echo "Starting V3 production image against a fresh database"
 create_database cms_upgrade
-v3_port="$(free_port)"
-start_api "$V3_API_CONTAINER" "$V3_BACKEND_IMAGE" cms_upgrade "$v3_port"
-wait_for_api "$V3_API_CONTAINER" "$v3_port"
+start_api "$V3_API_CONTAINER" "$V3_BACKEND_IMAGE" cms_upgrade
+wait_for_api "$V3_API_CONTAINER"
 assert_migration_version cms_upgrade 26
 
 echo "Seeding one deterministic synthetic published V3 entry"
@@ -221,9 +260,8 @@ docker exec "$POSTGRES_CONTAINER" pg_restore --list "$BACKUP_IN_CONTAINER" >/dev
 docker rm -f "$V3_API_CONTAINER" >/dev/null
 
 echo "Upgrade: starting V4 image against the populated V3 database"
-v4_port="$(free_port)"
-start_api "$V4_API_CONTAINER" "$V4_BACKEND_IMAGE" cms_upgrade "$v4_port"
-wait_for_api "$V4_API_CONTAINER" "$v4_port"
+start_api "$V4_API_CONTAINER" "$V4_BACKEND_IMAGE" cms_upgrade
+wait_for_api "$V4_API_CONTAINER"
 assert_migration_version cms_upgrade 28
 test "$(db_query cms_upgrade "SELECT count(*) FROM content_entries WHERE id = '${ENTRY_ID}' AND status = 'published' AND version = 7 AND data = '${EXPECTED_DATA}'::jsonb")" = 1 \
   || fail "V3 entry payload, status, version, or ID changed during migration"
@@ -232,24 +270,16 @@ test "$(db_query cms_upgrade "SELECT count(*) FROM content_entry_revisions WHERE
 echo "V3-to-V4 migration passed (migrations 26 to 28, exact entry preservation, baseline revision)"
 
 echo "Checking published entry through V4 public delivery"
-curl --silent --show-error --fail --max-time 10 \
-  "http://127.0.0.1:${v4_port}/api/v1/content/rehearsal-article/synthetic-v3-entry" \
-  | python3 -c 'import json,sys; d=json.load(sys.stdin); e={"title":"Synthetic V3 entry","body":"v3-to-v4 rehearsal payload","slug":"synthetic-v3-entry"}; assert d["type_slug"] == "rehearsal-article"; assert d["version"] == 7; assert d["data"] == e; assert not any("revision" in k.lower() for k in d); print("Published synthetic entry delivered unchanged; no revision metadata")'
+http_smoke v4-delivery "$V4_API_CONTAINER"
 
 echo "Starting and checking the V4 frontend production image"
-frontend_port="$(free_port)"
 docker run --detach --name "$FRONTEND_CONTAINER" --network "$NETWORK" \
-  --publish "127.0.0.1:${frontend_port}:80" "$V4_FRONTEND_IMAGE" >/dev/null
+  --network-alias "$FRONTEND_CONTAINER" "$V4_FRONTEND_IMAGE" >/dev/null
 for _ in $(seq 1 30); do
-  if curl --silent --show-error --fail --max-time 3 "http://127.0.0.1:${frontend_port}/" \
-    | grep -q '<title>ZinharCMS Admin</title>'; then
-    echo "Frontend production image served its built application"
-    break
-  fi
+  if http_smoke frontend "$FRONTEND_CONTAINER" >/dev/null 2>&1; then break; fi
   sleep 1
 done
-curl --silent --show-error --fail --max-time 5 "http://127.0.0.1:${frontend_port}/" \
-  | grep -q '<title>ZinharCMS Admin</title>' || fail "frontend production image did not serve its application"
+http_smoke frontend "$FRONTEND_CONTAINER"
 
 echo "Restoring the pre-upgrade backup to a separate database"
 create_database cms_restored
@@ -262,12 +292,9 @@ test "$(db_query cms_restored "SELECT count(*) FROM content_entries WHERE id = '
 
 echo "Rollback rehearsal: starting the pinned V3 image on the restored pre-upgrade database"
 docker rm -f "$V4_API_CONTAINER" >/dev/null
-restored_v3_port="$(free_port)"
-start_api "$RESTORED_V3_API_CONTAINER" "$V3_BACKEND_IMAGE" cms_restored "$restored_v3_port"
-wait_for_api "$RESTORED_V3_API_CONTAINER" "$restored_v3_port"
+start_api "$RESTORED_V3_API_CONTAINER" "$V3_BACKEND_IMAGE" cms_restored
+wait_for_api "$RESTORED_V3_API_CONTAINER"
 assert_migration_version cms_restored 26
-curl --silent --show-error --fail --max-time 10 \
-  "http://127.0.0.1:${restored_v3_port}/api/v1/content/rehearsal-article/synthetic-v3-entry" \
-  | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["data"]["title"] == "Synthetic V3 entry"; assert d["data"]["body"] == "v3-to-v4 rehearsal payload"; print("Restored V3 application served the preserved synthetic entry")'
+http_smoke v3-delivery "$RESTORED_V3_API_CONTAINER"
 echo "Backup/rollback rehearsal passed using the isolated pre-upgrade database restore"
 echo "All production image and synthetic staging checks passed"
