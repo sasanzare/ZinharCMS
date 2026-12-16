@@ -1,0 +1,57 @@
+name: V4 staging production image smoke
+
+on:
+  push:
+    branches:
+      - codex/v4-authoring-workflows
+    paths:
+      - .github/workflows/v4-staging-production-image-smoke.yml
+      - scripts/v4-production-image-smoke.sh
+      - backend/**
+      - frontend/**
+      - docker-compose.prod.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: v4-staging-production-image-smoke-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  production-image-smoke:
+    if: github.repository == 'sasanzare/ZinharCMS' && github.ref == 'refs/heads/codex/v4-authoring-workflows'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Check out candidate
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Check out supported V3 baseline
+        uses: actions/checkout@v5
+        with:
+          ref: 01005fcded6e22deb12b3edf5c4ded92c46da3b6
+          path: .staging-v3
+          persist-credentials: false
+
+      - name: Verify isolated staging inputs
+        env:
+          V3_BASE_SHA: 01005fcded6e22deb12b3edf5c4ded92c46da3b6
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C .staging-v3 rev-parse HEAD)" = "$V3_BASE_SHA"
+          test "$GITHUB_REPOSITORY" = "sasanzare/ZinharCMS"
+          test "$GITHUB_REF" = "refs/heads/codex/v4-authoring-workflows"
+          docker version
+          docker compose version
+          bash -n scripts/v4-production-image-smoke.sh
+
+      - name: Build and rehearse production images
+        env:
+          V3_BASE_SHA: 01005fcded6e22deb12b3edf5c4ded92c46da3b6
+          V3_SOURCE_DIR: .staging-v3
+        run: bash scripts/v4-production-image-smoke.sh
