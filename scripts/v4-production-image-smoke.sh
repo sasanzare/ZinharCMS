@@ -284,7 +284,8 @@ http_smoke frontend "$FRONTEND_CONTAINER"
 echo "Restoring the pre-upgrade backup to a separate database"
 create_database cms_restored
 docker exec "$POSTGRES_CONTAINER" env "PGPASSWORD=${DB_PASSWORD}" \
-  pg_restore --exit-on-error --clean --if-exists --no-owner --role="$DB_USER" \
+  pg_restore --exit-on-error --clean --if-exists --no-owner \
+  -U "$DB_USER" --role="$DB_USER" \
   --dbname=cms_restored "$BACKUP_IN_CONTAINER"
 assert_migration_version cms_restored 26
 test "$(db_query cms_restored "SELECT count(*) FROM content_entries WHERE id = '${ENTRY_ID}' AND data = '${EXPECTED_DATA}'::jsonb")" = 1 \
