@@ -1,7 +1,7 @@
 {
   "name": "ZinharCMS",
   "private": true,
-  "version": "3.0.0",
+  "version": "4.0.0-rc.1",
   "license": "GPL-3.0-only",
   "scripts": {
     "dev:infra": "docker compose up -d postgres redis pgadmin",
@@ -9,6 +9,7 @@
     "dev:backend": "cargo run --manifest-path backend/Cargo.toml",
     "dev:frontend": "npm --prefix frontend run dev",
     "check:version": "node scripts/check-version-consistency.mjs",
+    "test:version": "node --test scripts/semver-version.test.mjs",
     "audit:frontend": "npm --prefix frontend audit --audit-level=high",
     "marketplace": "node scripts/marketplace-cli.mjs",
     "test:backend": "cargo test --manifest-path backend/Cargo.toml --all-features",

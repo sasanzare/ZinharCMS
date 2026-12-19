@@ -7,7 +7,7 @@ use crate::services::marketplace_manifest::{
 };
 use crate::services::marketplace_package::MAX_MARKETPLACE_PACKAGE_BYTES;
 
-pub const CURRENT_ZINHAR_VERSION: &str = "3.0.0";
+pub const CURRENT_ZINHAR_VERSION: &str = "4.0.0-rc.1";
 
 const MAX_PACKAGE_FILES: usize = 500;
 const MAX_DECLARED_ASSETS: usize = 200;

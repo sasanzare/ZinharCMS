@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { isSemanticVersion } from "./semver-version.mjs";
 
 const repositoryRoot = dirname(dirname(fileURLToPath(import.meta.url)));
 
@@ -50,6 +51,14 @@ const versions = new Map([
     ),
   ],
   [
+    "Marketplace CLI compatibility runtime",
+    requireMatch(
+      "scripts/marketplace-cli.mjs",
+      /CURRENT_ZINHAR_VERSION\s*=\s*"([^\"]+)"/,
+      "Marketplace CLI compatibility runtime version",
+    ),
+  ],
+  [
     "dashboard fallback",
     requireMatch(
       "frontend/src/pages/DashboardPage.tsx",
@@ -64,9 +73,9 @@ const invalidSources = [...versions.entries()].filter(
   ([, version]) => version !== expectedVersion,
 );
 
-if (!/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(expectedVersion)) {
+if (!isSemanticVersion(expectedVersion)) {
   throw new Error(
-    `Root package version must be a stable semantic version, received ${expectedVersion}`,
+    `Root package version must be a valid semantic version, received ${expectedVersion}`,
   );
 }
 

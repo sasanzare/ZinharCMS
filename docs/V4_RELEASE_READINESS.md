@@ -13,7 +13,7 @@
 
 **Production image rehearsal:** 2026-12-16 UTC, branch commit `4bdc02039b9f1cfacd82bf095e2b86c977485b3c` (application source unchanged since the review candidate)
 
-**Disposition:** The planned v4 candidate has passing CI, clean frontend build, dependency-audit, and synthetic feature/operations evidence. This review is not release or deployment approval. The exact release scope and owner go/no-go remain open; the application version stays `3.0.0`.
+**Disposition:** This branch is being prepared as `4.0.0-rc.1`, a SemVer prerelease candidate. The earlier CI and synthetic evidence below applies to the identified earlier commits; the candidate's own versioned commit must pass Backend CI, Frontend CI, and the production-image/browser rehearsal before a publication decision. This review is not release or deployment approval. Target-host checks remain deferred.
 
 ## Evidence on the candidate
 
@@ -85,7 +85,13 @@ If rollback is needed, stop revision writes and restores, return to a compatible
 
 ## Open gates and known limits
 
-- The exact source-release scope and owner release go/no-go are not part of this review. Keep the version at `3.0.0`; do not infer publication or production approval from these checks.
+- Require the exact `4.0.0-rc.1` candidate commit's Backend CI, Frontend CI,
+  and production-image/browser/upgrade/backup-recovery run before publication.
+  Prior runs in this document cover earlier commits and do not substitute for
+  that candidate-specific result.
+- The candidate is not a stable `4.0.0` release. No tag or GitHub Release is
+  created by the preparation work; a separate publication go/no-go remains
+  required.
 - No production or staging target was accessed. Target-specific backup, upload-volume, monitoring, support, and recovery ownership must be confirmed for any deployment. Automated backups and external monitoring are not provided by this repository.
 - The production images were built and exercised in the synthetic rehearsal above. No image was pushed to a registry; any release registry and target-specific validation remain open.
 - Revision history begins at upgrade baseline; older payload history cannot be recovered. History is bounded to 50 revisions and 90 days and is excluded from content quotas. Permanent entity deletion cascades to revisions.

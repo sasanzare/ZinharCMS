@@ -7,7 +7,7 @@ import path from "node:path";
 import os from "node:os";
 
 const MANIFEST_SCHEMA_VERSION = "2026-07";
-const CURRENT_ZINHAR_VERSION = "3.0.0";
+const CURRENT_ZINHAR_VERSION = "4.0.0-rc.1";
 const MAX_PACKAGE_BYTES = 52_428_800;
 const MAX_UNCOMPRESSED_BYTES = MAX_PACKAGE_BYTES * 2;
 const MAX_PACKAGE_FILES = 500;

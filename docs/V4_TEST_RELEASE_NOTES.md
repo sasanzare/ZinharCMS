@@ -1,15 +1,12 @@
-# ZinharCMS v4 Test Candidate Release Notes
+# ZinharCMS 4.0.0-rc.1
 
-**Candidate label:** `ZinharCMS v4 test candidate — fa8398135ee7`
+**Release type:** prerelease candidate for isolated evaluation. This is not a
+stable release and is not approved for production deployment.
 
-**Tested source:** `fa8398135ee7f8a9a424808f2daafcf6925015fa` on
-`codex/v4-authoring-workflows`.
+**Source branch:** `codex/v4-authoring-workflows`. Any later publication must
+use the exact source commit that passed the candidate GitHub Actions run.
 
-This candidate has no v4 semantic version; the application manifests still
-report `3.0.0`. The branch/SHA label does not create or move a Git tag, GitHub
-Release, registry image tag, or production deployment.
-
-## What is included
+## Highlights
 
 - Compare saved page layouts before choosing the existing restore action.
 - Inspect and compare saved entry payload revisions; restore only to an
@@ -17,36 +14,36 @@ Release, registry image tag, or production deployment.
 - Export and locally preview a versioned JSON content-model envelope before
   explicitly creating a new model. Version 1 supports only `text`, `number`,
   `boolean`, and `datetime` scalar fields.
-- A production-image rehearsal for fresh installation and V3-to-V4 migration,
-  including preservation of synthetic published content, a verified pre-upgrade
-  backup, and restoration of that backup for V3 rollback.
+- Keep entry history bounded to 50 revisions per entry and 90 days. Workflow-
+  only transitions do not create payload revisions.
+- Rehearse fresh installation and V3-to-V4 migration, preservation of
+  synthetic published content, and restoration of a pre-upgrade backup for
+  V3 recovery.
 
 ## Upgrade and recovery
 
 The additive entry-revision migrations are `0027` and `0028`. Existing entries
 gain a baseline snapshot during upgrade; payload history from before that
-baseline cannot be reconstructed. History is retained for at most 50 revisions
-per entry and 90 days. A restore makes a new draft revision and does not publish
-content. Follow the test-only, disposable procedure in
-[`V4_TEST_RELEASE_PACKET.md`](V4_TEST_RELEASE_PACKET.md). The operator and
-target-environment checklist remains in
-[`V4_RELEASE_READINESS.md`](V4_RELEASE_READINESS.md).
+baseline cannot be reconstructed. A restore makes a new draft revision and
+does not publish content. Follow the disposable procedures in
+[`V4_TEST_RELEASE_PACKET.md`](V4_TEST_RELEASE_PACKET.md) and the operator
+checklist in [`V4_RELEASE_READINESS.md`](V4_RELEASE_READINESS.md). Do not use a
+destructive down migration as the routine rollback path.
 
 ## Known limitations
 
-- The product version sources still say `3.0.0`. A formal `4.0.0` prerelease
-  name is not supported by the current version checker or release policy.
-- Model portability is schema-only. Entries, media, relations, tenant IDs, and
-  secrets are excluded; unsupported schema options and types are rejected.
+- Model portability is schema-only. Entries, media, relations, tenant IDs,
+  and secrets are excluded; unsupported schema options and field types are
+  rejected.
 - No real target host, DNS, production certificate chain, TLS terminator,
   target CORS/cookie configuration, upload-volume recovery, or monitoring
-  system was tested. The owner deferred the target-host check for this test
-  candidate; that deferral is not a pass.
-- This candidate publishes no binary or container image. The application uses
-  local media storage; automated backup and external monitoring services are
-  not provisioned by the repository.
-- The frontend build retains a large-chunk warning and npm reports that the
-  `esbuild` install script is outside its configured allowlist; the tested
-  build completed successfully with these notices.
+  system has been tested. The owner deferred target-host validation because
+  no real target exists; that deferral is not a pass.
+- This source-only prerelease includes no binary or container image. The
+  repository uses local media storage; automated backups and external
+  monitoring services are not provisioned here.
+- The frontend production build has a large-chunk warning. The pinned npm
+  install also reports that the `esbuild` install script is outside its
+  configured allowlist; candidate CI must pass the existing quality gates.
 
 ZinharCMS is licensed under `GPL-3.0-only`; see [`../LICENSE`](../LICENSE).

@@ -1,30 +1,36 @@
-# ZinharCMS v4 Test Release Packet
+# ZinharCMS v4.0.0-rc.1 Candidate Packet
 
 ## Recommendation and release boundary
 
-Recommend this candidate for **isolated, disposable testing**, identified by
-the tested Git commit below. Do not treat it as a stable v4 release or a
-production-ready deployment. The owner deferred target-host validation because
-no real target exists; DNS, production TLS, CORS/cookie configuration, backups,
-uploads, monitoring, and support operations remain unverified.
+Prepare this candidate for a **GitHub prerelease**, identified by the exact
+versioned source commit and passing branch workflow. `4.0.0-rc.1` is a SemVer
+prerelease; it is not the stable `4.0.0` release. The candidate is intended for
+isolated, disposable testing and is not approval for production deployment.
+The owner deferred target-host validation because no real target exists; DNS,
+production TLS, target CORS/cookie configuration, uploads, monitoring, and
+support operations remain unverified.
 
-No GitHub Release, tag, registry image, or deployment is part of this packet.
-The accompanying source archive and checksum are local test artifacts only.
+This work prepares the candidate but does not create a Git tag, GitHub Release,
+registry image, or deployment. A public prerelease still requires a separate
+go/no-go decision after the exact candidate workflow passes. GitHub's expected
+assets for the approved source-only scope are its generated source ZIP and tar
+archives from the prerelease tag; no binary or container image is expected.
 
 ## Candidate identity
 
 | Item | Value |
 | --- | --- |
-| Candidate label | `ZinharCMS v4 test candidate — fa8398135ee7` |
-| Tested application/source commit | `fa8398135ee7f8a9a424808f2daafcf6925015fa` |
+| Candidate label | `ZinharCMS v4.0.0-rc.1` |
+| Candidate source commit | Exact `codex/v4-authoring-workflows` commit checked out by the passing candidate Actions run; record that SHA with any publication request |
 | Branch | `codex/v4-authoring-workflows` |
-| Packet preparation base | `a759d974714c8b139cab9f88b5d5a8804ff3cf83` |
+| Version | `4.0.0-rc.1` (prerelease; stable `4.0.0` has not been released) |
 | V3 upgrade baseline | `01005fcded6e22deb12b3edf5c4ded92c46da3b6` |
-| Passing image/browser rehearsal | [GitHub Actions run 50457423336](https://github.com/sasanzare/ZinharCMS/actions/runs/50457423336) |
-| Application version in manifests | `3.0.0` (unchanged) |
+| Prior image/browser rehearsal | [GitHub Actions run 50457423336](https://github.com/sasanzare/ZinharCMS/actions/runs/50457423336), on pre-versioning source commit `fa8398135ee7f8a9a424808f2daafcf6925015fa` |
+| Application version in manifests | `4.0.0-rc.1` |
 | License | `GPL-3.0-only` |
 
-The passing run built these local-only production images on `linux/amd64`:
+That earlier run built these local-only production images on `linux/amd64`;
+these IDs describe the pre-versioning baseline, not the RC candidate:
 
 - Backend: `sha256:00a4b2a1f6ec309a446e7e43cf000b40621e0b61896edbc72dc3a226ef133fc4`
 - Frontend: `sha256:2aa1d4d18ab6d860949427bac106871bc39e0b945ac0ce2d1a88c6f239849595`
@@ -35,18 +41,24 @@ digests, so future rebuilds may produce different image IDs.
 
 ## Version and package naming review
 
-`npm run check:version` passed with `3.0.0` consistent across eight checked
-sources: root package, frontend manifest and lockfile, backend manifest and
-lockfile, Marketplace compatibility version, and dashboard fallback. The
-checker requires stable `MAJOR.MINOR.PATCH` and rejects prerelease suffixes.
-The repository's release process has no defined prerelease channel; public
-`v1.0.0`, `v2.0.0`, and stable `v3.0.0` releases exist, with `v3.0.0` pointing
-to `64d780b67e9b25feb81e33a737c4fcffc4b77ac0` on `main`.
+The candidate sets `4.0.0-rc.1` consistently in nine sources: root package,
+frontend package and both lockfile version fields, backend manifest and
+lockfile, Marketplace compatibility runtime and CLI, and dashboard fallback.
+The version checker accepts valid SemVer stable, prerelease, and build-metadata
+forms while rejecting malformed versions and leading zeroes.
+Run `npm run test:version` for stable/prerelease unit coverage and
+`npm run check:version` to verify all nine sources agree. Cargo and npm package
+metadata accept `4.0.0-rc.1` without changing package names or dependency versions. The
+existing public `v3.0.0` tag and release remain unchanged. The production
+Dockerfiles define no release-version tag or OCI version label; the source-only
+candidate does not add or publish container metadata.
 
-Therefore use the branch and SHA label above for this test candidate. A formal
-`v4.0.0-rc.1` requires a separate owner-approved version/channel decision and
-coordinated changes to the eight version sources and validation policy. Do not
-reuse or move the existing `v3.0.0` tag.
+The repository's historical V3 source-release procedure remains stable-only;
+the release-process document records a separate manual prerelease path for
+this RC. The path requires a passing candidate workflow, the exact tested
+commit, an absent `v4.0.0-rc.1` tag before publication, and a separately
+approved GitHub Release marked as a prerelease. Do not reuse or move the
+existing `v3.0.0` tag.
 
 ## Release notes
 
@@ -59,11 +71,15 @@ secrets from model exchange.
 
 ## Source archive
 
-The companion `.tar.gz` is assembled from a committed branch tree with Git
-metadata omitted. It excludes the tracked `HANDOFF.md` recovery log and any
-untracked local environment files. A detached `SHA256SUMS` file accompanies the
-archive. Verify the checksum before unpacking. The archive is not signed and is
-not an official GitHub source-release artifact.
+The companion test `.tar.gz` is assembled from a committed branch tree with
+Git metadata omitted. It excludes `HANDOFF.md` and local environment files.
+Its detached `SHA256SUMS` file is for transfer integrity only; the archive is
+not an official GitHub release asset. GitHub-generated source archives use the
+tracked tree from the tag and are not filtered by this local archive
+procedure. `HANDOFF.md` is tracked, so its committed contents will be included
+in GitHub's generated source archives; review that file for public-release
+suitability before creating the tag. The local, uncommitted handoff change is
+excluded from the candidate commit.
 
 ## Rebuild the tested production images and run the disposable install smoke
 
@@ -74,17 +90,20 @@ Redis 7 runtime images. Docker Hub and npm registry access are needed to fetch
 the declared base images and pinned Playwright client.
 
 From a disposable checkout, fetch the candidate branch and pin the exact
-tested source, then create the isolated V3 baseline checkout:
+source commit reported by its passing image/browser workflow, then create the
+isolated V3 baseline checkout:
 
 ```sh
 git clone --branch codex/v4-authoring-workflows --single-branch \
   https://github.com/sasanzare/ZinharCMS.git ZinharCMS-test
 cd ZinharCMS-test
-git checkout --detach fa8398135ee7f8a9a424808f2daafcf6925015fa
+CANDIDATE_SHA=40_CHARACTER_SHA_FROM_PASSING_RUN
+git checkout --detach "$CANDIDATE_SHA"
 git clone https://github.com/sasanzare/ZinharCMS.git .staging-v3
 git -C .staging-v3 checkout --detach 01005fcded6e22deb12b3edf5c4ded92c46da3b6
 npm run check:version
-GITHUB_SHA=fa8398135ee7f8a9a424808f2daafcf6925015fa \
+npm run test:version
+GITHUB_SHA="$CANDIDATE_SHA" \
 V3_BASE_SHA=01005fcded6e22deb12b3edf5c4ded92c46da3b6 \
 V3_SOURCE_DIR=.staging-v3 \
 bash scripts/v4-production-image-smoke.sh
@@ -135,17 +154,18 @@ destructive down migrations as a normal rollback.
 
 ## Deferred gates and concrete blockers
 
-- **Formal v4 prerelease naming is blocked** by the stable-only `3.0.0`
-  version checks and the repository's undefined prerelease policy. No version
-  bump or release-channel change is made in this packet.
+- **Candidate validation:** require the exact RC commit's Backend CI,
+  Frontend CI, and production-image/browser staging run to pass before public
+  prerelease approval. The earlier run above is baseline evidence only.
 - **Target-host checks are deferred by owner direction**, not passed. There is
   no real target server; DNS, production TLS, target CORS/cookie behavior,
   upload recovery, monitoring, and operational ownership remain open for any
   later deployment decision.
-- The V4 source has no registry-published image, signed binary package, release
-  workflow, or signed checksum publication process. This packet's local source
-  checksum is for transfer integrity only.
+- The V4 source has no registry-published image, signed binary package,
+  automated release workflow, or signed checksum publication process. The
+  GitHub-generated source archives will not have a project-provided detached
+  checksum or signature under the current repository process.
 
-The test-candidate recommendation applies only to private, disposable
-evaluation of the identified source. Publication, tag creation, version bump,
-and deployment each require separate explicit authorization.
+The prerelease recommendation applies only to the exact candidate commit. The
+version change and candidate preparation do not themselves create a tag,
+public prerelease, stable release, or deployment.

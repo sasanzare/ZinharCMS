@@ -9,6 +9,8 @@ on:
       - "backend/src/services/marketplace_validation.rs"
       - "package.json"
       - "scripts/check-version-consistency.mjs"
+      - "scripts/semver-version.mjs"
+      - "scripts/semver-version.test.mjs"
       - ".github/workflows/frontend-ci.yml"
   pull_request:
     paths:
@@ -18,6 +20,8 @@ on:
       - "backend/src/services/marketplace_validation.rs"
       - "package.json"
       - "scripts/check-version-consistency.mjs"
+      - "scripts/semver-version.mjs"
+      - "scripts/semver-version.test.mjs"
       - ".github/workflows/frontend-ci.yml"
 
 jobs:
@@ -34,6 +38,9 @@ jobs:
           package-manager-cache: false
       - name: Verify release version
         run: node scripts/check-version-consistency.mjs
+        working-directory: ${{ github.workspace }}
+      - name: Test semantic version validation
+        run: npm run test:version
         working-directory: ${{ github.workspace }}
       - run: npm ci
       - run: npm audit --audit-level=high
