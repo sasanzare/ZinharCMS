@@ -1,0 +1,3 @@
+# Keep the repository handoff out of generated source archives while retaining
+# it in Git for repository maintenance.
+/HANDOFF.md export-ignore
