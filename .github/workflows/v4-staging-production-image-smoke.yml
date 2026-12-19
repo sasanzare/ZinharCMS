@@ -7,6 +7,7 @@ on:
     paths:
       - .github/workflows/v4-staging-production-image-smoke.yml
       - scripts/v4-production-image-smoke.sh
+      - scripts/v4-browser-authoring-smoke.cjs
       - backend/**
       - frontend/**
       - docker-compose.prod.yml
@@ -36,6 +37,12 @@ jobs:
           ref: 01005fcded6e22deb12b3edf5c4ded92c46da3b6
           path: .staging-v3
           persist-credentials: false
+
+      - name: Select the browser harness Node.js version
+        uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          package-manager-cache: false
 
       - name: Verify isolated staging inputs
         env:

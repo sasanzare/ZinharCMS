@@ -23,6 +23,14 @@ V4_API_CONTAINER="${RUN_PREFIX}-v4-api"
 RESTORED_V3_API_CONTAINER="${RUN_PREFIX}-restored-v3-api"
 FRONTEND_CONTAINER="${RUN_PREFIX}-frontend"
 HTTP_CLIENT_CONTAINER="${RUN_PREFIX}-http-client"
+BROWSER_API_CONTAINER="${RUN_PREFIX}-browser-api"
+TLS_GATEWAY_CONTAINER="${RUN_PREFIX}-tls-gateway"
+PLAYWRIGHT_CONTAINER="${RUN_PREFIX}-playwright"
+NGINX_IMAGE="nginx:1.27-alpine"
+PLAYWRIGHT_IMAGE="mcr.microsoft.com/playwright:v1.62.0-noble"
+PLAYWRIGHT_VERSION="1.62.0"
+CMS_ORIGIN="https://cms.zinhar.test"
+API_ORIGIN="https://api.zinhar.test"
 WORK_DIR="$(mktemp -d)"
 BACKUP_FILE="${WORK_DIR}/v3-upgrade.dump"
 BACKUP_IN_CONTAINER="/tmp/${RUN_PREFIX}-v3-upgrade.dump"
@@ -30,7 +38,8 @@ BACKUP_IN_CONTAINER="/tmp/${RUN_PREFIX}-v3-upgrade.dump"
 cleanup() {
   local status="$1"
   if (( status != 0 )); then
-    for container in "$FRONTEND_CONTAINER" "$RESTORED_V3_API_CONTAINER" "$V4_API_CONTAINER" \
+    for container in "$TLS_GATEWAY_CONTAINER" "$PLAYWRIGHT_CONTAINER" "$BROWSER_API_CONTAINER" \
+      "$FRONTEND_CONTAINER" "$RESTORED_V3_API_CONTAINER" "$V4_API_CONTAINER" \
       "$V3_API_CONTAINER" "$FRESH_API_CONTAINER" "$HTTP_CLIENT_CONTAINER" \
       "$REDIS_CONTAINER" "$POSTGRES_CONTAINER"; do
       if docker inspect "$container" >/dev/null 2>&1; then
@@ -39,7 +48,8 @@ cleanup() {
       fi
     done
   fi
-  for container in "$FRONTEND_CONTAINER" "$RESTORED_V3_API_CONTAINER" "$V4_API_CONTAINER" \
+  for container in "$TLS_GATEWAY_CONTAINER" "$PLAYWRIGHT_CONTAINER" "$BROWSER_API_CONTAINER" \
+    "$FRONTEND_CONTAINER" "$RESTORED_V3_API_CONTAINER" "$V4_API_CONTAINER" \
     "$V3_API_CONTAINER" "$FRESH_API_CONTAINER" "$HTTP_CLIENT_CONTAINER" \
     "$REDIS_CONTAINER" "$POSTGRES_CONTAINER"; do
     docker rm -f "$container" >/dev/null 2>&1 || true
@@ -72,8 +82,8 @@ POSTGRES_PASSWORD=synthetic-local-only-password
 DATABASE_URL=postgres://cms_user:synthetic-local-only-password@postgres:5432/cms_prod?sslmode=disable
 REDIS_URL=redis://redis:6379
 JWT_SECRET=synthetic-local-only-jwt-secret-at-least-32-characters
-CORS_ORIGIN=http://localhost:5173
-VITE_API_URL=http://localhost:8080
+CORS_ORIGIN=https://cms.zinhar.test
+VITE_API_URL=https://api.zinhar.test
 ENV
 chmod 600 "$ENV_FILE"
 
@@ -84,7 +94,7 @@ docker compose --project-name zinhar-v4-staging --env-file "$ENV_FILE" \
 echo "Building V4 production backend and frontend images from Dockerfile.prod"
 docker build --pull --file backend/Dockerfile.prod --tag "$V4_BACKEND_IMAGE" backend
 docker build --pull --file frontend/Dockerfile.prod \
-  --build-arg VITE_API_URL=http://localhost:8080 --tag "$V4_FRONTEND_IMAGE" frontend
+  --build-arg VITE_API_URL="$API_ORIGIN" --tag "$V4_FRONTEND_IMAGE" frontend
 
 echo "Building the supported V3 production backend image from its pinned source"
 docker build --pull --file "$V3_SOURCE_DIR/backend/Dockerfile.prod" \
@@ -94,9 +104,22 @@ echo "Pulling disposable PostgreSQL 16 and Redis 7 runtime images"
 docker pull postgres:16-alpine
 docker pull redis:7-alpine
 docker pull python:3.13-alpine
+docker pull "$NGINX_IMAGE"
+docker pull "$PLAYWRIGHT_IMAGE"
+
+echo "Preparing the pinned Playwright client in the runner temporary directory"
+node --version
+npm --version
+NPM_CONFIG_CACHE="$WORK_DIR/npm-cache" npm install \
+  --prefix "$WORK_DIR/playwright" --ignore-scripts --no-audit --no-fund \
+  --no-save --package-lock=false "playwright@$PLAYWRIGHT_VERSION"
+PLAYWRIGHT_INSTALLED_VERSION="$(node -p 'require(process.argv[1]).version' \
+  "$WORK_DIR/playwright/node_modules/playwright/package.json")"
+test "$PLAYWRIGHT_INSTALLED_VERSION" = "$PLAYWRIGHT_VERSION" \
+  || fail "Playwright package version did not match the browser image"
 
 for image in "$V4_BACKEND_IMAGE" "$V4_FRONTEND_IMAGE" "$V3_BACKEND_IMAGE" \
-  postgres:16-alpine redis:7-alpine python:3.13-alpine; do
+  postgres:16-alpine redis:7-alpine python:3.13-alpine "$NGINX_IMAGE" "$PLAYWRIGHT_IMAGE"; do
   docker image inspect "$image" \
     --format='image={{.RepoTags}} id={{.Id}} platform={{.Os}}/{{.Architecture}} size_bytes={{.Size}}'
 done
@@ -165,11 +188,13 @@ http_smoke() {
 }
 start_api() {
   local name="$1" image="$2" database="$3"
+  local -a aliases=(--network-alias "$name")
+  if (( $# >= 4 )); then aliases+=(--network-alias "$4"); fi
   docker run --detach --name "$name" --network "$NETWORK" \
-    --network-alias "$name" \
+    "${aliases[@]}" \
     --env "DATABASE_URL=postgres://${DB_USER}:${DB_PASSWORD}@postgres:5432/${database}?sslmode=disable" \
     --env "REDIS_URL=redis://redis:6379" --env "JWT_SECRET=${JWT_SECRET}" \
-    --env "CORS_ORIGIN=http://localhost:5173" --env "UPLOAD_DIR=/app/uploads" \
+    --env "CORS_ORIGIN=$CMS_ORIGIN" --env "COOKIE_SECURE=true" --env "UPLOAD_DIR=/app/uploads" \
     --env "PORT=8080" "$image" >/dev/null
 }
 wait_for_api() {
@@ -274,12 +299,79 @@ http_smoke v4-delivery "$V4_API_CONTAINER"
 
 echo "Starting and checking the V4 frontend production image"
 docker run --detach --name "$FRONTEND_CONTAINER" --network "$NETWORK" \
-  --network-alias "$FRONTEND_CONTAINER" "$V4_FRONTEND_IMAGE" >/dev/null
+  --network-alias "$FRONTEND_CONTAINER" --network-alias v4-browser-ui \
+  "$V4_FRONTEND_IMAGE" >/dev/null
 for _ in $(seq 1 30); do
   if http_smoke frontend "$FRONTEND_CONTAINER" >/dev/null 2>&1; then break; fi
   sleep 1
 done
 http_smoke frontend "$FRONTEND_CONTAINER"
+
+echo "Starting the V4 backend for the built-frontend browser rehearsal"
+start_api "$BROWSER_API_CONTAINER" "$V4_BACKEND_IMAGE" cms_fresh v4-browser-api
+wait_for_api "$BROWSER_API_CONTAINER"
+
+echo "Creating a short-lived HTTPS certificate for the two synthetic test origins"
+mkdir -p "$WORK_DIR/tls"
+openssl req -x509 -newkey rsa:2048 -sha256 -nodes -days 1 \
+  -keyout "$WORK_DIR/tls/tls.key" -out "$WORK_DIR/tls/tls.crt" \
+  -subj "/CN=cms.zinhar.test" \
+  -addext "subjectAltName=DNS:cms.zinhar.test,DNS:api.zinhar.test"
+chmod 600 "$WORK_DIR/tls/tls.key"
+SPKI_PIN="$(openssl x509 -in "$WORK_DIR/tls/tls.crt" -pubkey -noout \
+  | openssl pkey -pubin -outform DER \
+  | openssl dgst -sha256 -binary | base64 | tr -d '\n')"
+test -n "$SPKI_PIN" || fail "could not calculate the ephemeral certificate pin"
+
+cat > "$WORK_DIR/tls-proxy.conf" <<'NGINX'
+server {
+    listen 443 ssl;
+    server_name cms.zinhar.test;
+    ssl_certificate /etc/nginx/certs/tls.crt;
+    ssl_certificate_key /etc/nginx/certs/tls.key;
+    location / {
+        proxy_pass http://v4-browser-ui:80;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Real-IP $remote_addr;
+    }
+}
+
+server {
+    listen 443 ssl;
+    server_name api.zinhar.test;
+    ssl_certificate /etc/nginx/certs/tls.crt;
+    ssl_certificate_key /etc/nginx/certs/tls.key;
+    location / {
+        proxy_pass http://v4-browser-api:8080;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Real-IP $remote_addr;
+    }
+}
+NGINX
+
+docker run --detach --name "$TLS_GATEWAY_CONTAINER" --network "$NETWORK" \
+  --network-alias cms.zinhar.test --network-alias api.zinhar.test \
+  --volume "$WORK_DIR/tls:/etc/nginx/certs:ro" \
+  --volume "$WORK_DIR/tls-proxy.conf:/etc/nginx/conf.d/default.conf:ro" \
+  "$NGINX_IMAGE" >/dev/null
+docker exec "$TLS_GATEWAY_CONTAINER" nginx -t
+
+echo "Running real Chromium login and draft authoring on the internal HTTPS origins"
+docker run --rm --init --name "$PLAYWRIGHT_CONTAINER" --network "$NETWORK" \
+  --volume "$WORK_DIR/playwright/node_modules:/test/node_modules:ro" \
+  --volume "$ROOT/scripts/v4-browser-authoring-smoke.cjs:/test/v4-browser-authoring-smoke.cjs:ro" \
+  --env "CMS_ORIGIN=$CMS_ORIGIN" --env "API_ORIGIN=$API_ORIGIN" --env "SPKI_PIN=$SPKI_PIN" \
+  --env "ZINHAR_TEST_OWNER_EMAIL=admin@example.com" \
+  --env "ZINHAR_TEST_OWNER_PASSWORD=password123" \
+  "$PLAYWRIGHT_IMAGE" node /test/v4-browser-authoring-smoke.cjs
+
+test "$(db_query cms_fresh "SELECT count(*) FROM content_entries e JOIN content_types t ON t.id = e.type_id WHERE t.slug = 'browser-smoke-article' AND e.status = 'draft' AND e.version = 2 AND e.data->>'title' = 'Synthetic browser draft edited' AND e.data->>'body' = 'Synthetic body edited and persisted after reload.'")" = 1 \
+  || fail "browser-created draft did not persist the edited content and version"
+echo "Backend database confirms the browser saved a version 2 draft after reload"
 
 echo "Restoring the pre-upgrade backup to a separate database"
 create_database cms_restored
