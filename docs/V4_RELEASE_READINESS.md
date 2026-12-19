@@ -40,7 +40,7 @@ Checks passed against disposable databases with synthetic content only:
 - V4 public delivery returned the same synthetic payload and no revision metadata. The V4 frontend image served the built admin page.
 - The pre-upgrade backup restored into a separate database at migration 26. The pinned V3 image started against that restored database, passed readiness, and served the preserved entry. This verifies backup-based recovery; it does not test an in-place downgrade of the migrated database.
 
-The frontend image check asserted that Nginx served the built index over HTTP; it did not drive a browser-based authoring flow through the container.
+The run above only checked that Nginx served the frontend index. A later browser rehearsal exercised authoring through the built images, as recorded below.
 
 The [workflow](../.github/workflows/v4-staging-production-image-smoke.yml) validates `docker-compose.prod.yml` using a temporary synthetic environment file, then runs the [smoke script](../scripts/v4-production-image-smoke.sh) with the candidate SHA and pinned V3 checkout. To reproduce it from a checkout with that V3 revision at `.staging-v3`, run:
 
@@ -54,6 +54,16 @@ bash scripts/v4-production-image-smoke.sh
 PostgreSQL, Redis, the HTTP probe, and both applications run on an internal Docker network without published ports. Cleanup removes the containers, network, and backup. The image IDs above are local Docker image IDs; no registry push or artifact publication occurred.
 
 This verifies the candidate's local production image build and synthetic fresh-install, upgrade, and backup-restore flow. It is not a production target test, does not validate upload-volume recovery or target-specific monitoring/operations, and does not authorize source publication, release, or deployment.
+
+### Browser authoring rehearsal
+
+The [follow-up staging run](https://github.com/sasanzare/ZinharCMS/actions/runs/50457423336) passed on `ubuntu-24.04` / `linux/amd64` for code commit `fa8398135ee7f8a9a424808f2daafcf6925015fa`. It built the production backend and frontend images with IDs `sha256:00a4b2a1f6ec309a446e7e43cf000b40621e0b61896edbc72dc3a226ef133fc4` and `sha256:2aa1d4d18ab6d860949427bac106871bc39e0b945ac0ce2d1a88c6f239849595`, respectively.
+
+The test used synthetic seed credentials and PostgreSQL 16 / Redis 7 on an internal-only Docker network. Nginx served the built frontend and API from separate HTTPS origins using a short-lived test certificate; Chromium trusted only its public-key pin. No host ports, public test endpoints, registry, or production services were used.
+
+Chromium completed the secure login flow, verified the Secure, HttpOnly, SameSite=Lax refresh cookie and used it successfully across origins. It created a draft through the frontend, edited it, reloaded the page, and verified the saved values. The API recorded one successful content-type CORS preflight; the smoke also asserted there were no API errors or failed requests, wrong API origins, or browser CORS/cookie/page errors. A database check confirmed the edited draft persisted as version 2. The same run passed fresh installation, the populated V3-to-V4 migration with content and baseline revision preservation, public delivery, and restore of the pre-upgrade backup for V3 rollback.
+
+This validates the built images in the isolated synthetic topology. It does not verify a target server, its DNS, certificate chain, TLS termination, CORS allowlist, cookie domain, or operational monitoring. No image was published; target-specific checks and the separate release decision remain open.
 
 ## Operator upgrade and rollback checklist
 
