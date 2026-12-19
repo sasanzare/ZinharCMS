@@ -83,11 +83,16 @@ secrets from model exchange.
 
 No separate source archive or downloadable release asset was created for this
 candidate. The earlier local test archive belongs to the pre-versioning
-candidate and is not an RC asset. GitHub-generated source ZIP/tar archives for
-a future tag use all tracked files. `HANDOFF.md` is tracked and will therefore
-be included; review its committed contents for public-release suitability
-before creating the tag. There is no project-provided signature or detached
-checksum for GitHub's generated archives.
+candidate and is not an RC asset. The root `.gitattributes` marks only
+`/HANDOFF.md` with `export-ignore`. GitHub's generated source ZIP and tar
+archives honor this rule: both actual GitHub archives for packaging commit
+`995217d550d23cad54eecfe87ac0977b729beb41` returned HTTP 200, passed archive
+integrity checks, omitted `HANDOFF.md`, and retained `LICENSE` and this packet.
+Each archive contained 799 paths. The rule affects generated archives only;
+`HANDOFF.md` remains tracked and visible in the GitHub repository and normal Git
+checkouts. Recheck the source archives for the exact commit named by any future
+release tag. No project-provided signature or detached checksum is published
+for GitHub-generated archives.
 
 ## Rebuild the tested production images and run the disposable install smoke
 

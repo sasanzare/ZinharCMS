@@ -22,6 +22,7 @@
 | Backend CI | [Run 50465739289](https://github.com/sasanzare/ZinharCMS/actions/runs/50465739289) passed on `eb93024625d2dbfd8fb976fd08d45d8ca6903bbd`: SemVer/version checks, Rust 1.96 format, Clippy with `-D warnings`, and 124 tests. |
 | Frontend CI | [Run 50465470566](https://github.com/sasanzare/ZinharCMS/actions/runs/50465470566) passed on `cd3e7708ac6aeef13db4ebca32cde06b9cb75d95`: version checks, SemVer tests, clean install, high-severity audit, lint, typecheck, 47 tests, and production build. The only subsequent change was a Rust test fixture; no frontend files changed. |
 | Production image and browser rehearsal | [Run 50465739272](https://github.com/sasanzare/ZinharCMS/actions/runs/50465739272) passed on `eb93024625d2dbfd8fb976fd08d45d8ca6903bbd` using a hosted `ubuntu-24.04` / `linux/amd64` runner. It built backend image `sha256:2488c934b8752c2352e560ebe837466b66ac7ff4b14df9e26b83ed6ff2bce45c` and frontend image `sha256:a6f9cc6f7f04e5dd21113d02fd50361430c38bfc7cde18924fc3c354cd773dd7`. |
+| GitHub source archive behavior | Exact GitHub-generated ZIP and tar.gz for packaging commit `995217d550d23cad54eecfe87ac0977b729beb41` returned HTTP 200 and passed integrity checks. Both contained 799 paths, omitted root `HANDOFF.md`, and retained `LICENSE` and the release packet. The rule affects generated archives only; the handoff remains visible in repository history and ordinary clones. Recheck archives for the exact commit used by any future release tag. |
 | Fresh install and V3 upgrade | The run applied fresh migrations through 28, then upgraded a synthetic V3 database from migration 26 to 28, preserving the exact published entry and recording its baseline revision. Public delivery returned the same content without revision metadata. |
 | Browser authoring and recovery | Chromium logged in over private HTTPS origins, validated the secure refresh cookie and CORS preflight, created and edited a synthetic draft, reloaded, and verified persistence with no browser console/page errors. The pre-upgrade backup restored at migration 26, and the pinned V3 image served the preserved synthetic entry. |
 
@@ -29,6 +30,10 @@ The image IDs are local to the hosted runner; no registry push or artifact
 publication occurred. Frontend CI is attached to the parent versioning commit
 because the follow-up change is backend-test-only. The candidate still has no
 tag or GitHub Release.
+
+The application tree has no changes after candidate code commit
+`eb93024625d2dbfd8fb976fd08d45d8ca6903bbd`; archive hygiene adds only the root
+`.gitattributes` rule and release documentation.
 
 ## Evidence on the candidate
 
