@@ -2,17 +2,19 @@
 
 ## Recommendation and release boundary
 
-Prepare this candidate for a **GitHub prerelease**, identified by the exact
-versioned source commit and passing branch workflow. `4.0.0-rc.1` is a SemVer
-prerelease; it is not the stable `4.0.0` release. The candidate is intended for
+The versioned source code commit `eb93024625d2dbfd8fb976fd08d45d8ca6903bbd`
+passed Backend CI and the production-image/browser rehearsal; the frontend
+checks passed on its immediately preceding versioning commit, which contains
+the same frontend files. Prepare this candidate for a **GitHub prerelease**.
+`4.0.0-rc.1` is a SemVer prerelease, not the stable `4.0.0` release. It is for
 isolated, disposable testing and is not approval for production deployment.
 The owner deferred target-host validation because no real target exists; DNS,
 production TLS, target CORS/cookie configuration, uploads, monitoring, and
 support operations remain unverified.
 
 This work prepares the candidate but does not create a Git tag, GitHub Release,
-registry image, or deployment. A public prerelease still requires a separate
-go/no-go decision after the exact candidate workflow passes. GitHub's expected
+registry image, or deployment. Its required candidate workflows passed; a
+separate owner go/no-go is still required before publication. GitHub's expected
 assets for the approved source-only scope are its generated source ZIP and tar
 archives from the prerelease tag; no binary or container image is expected.
 
@@ -21,23 +23,31 @@ archives from the prerelease tag; no binary or container image is expected.
 | Item | Value |
 | --- | --- |
 | Candidate label | `ZinharCMS v4.0.0-rc.1` |
-| Candidate source commit | Exact `codex/v4-authoring-workflows` commit checked out by the passing candidate Actions run; record that SHA with any publication request |
+| Candidate source commit | `eb93024625d2dbfd8fb976fd08d45d8ca6903bbd` |
 | Branch | `codex/v4-authoring-workflows` |
 | Version | `4.0.0-rc.1` (prerelease; stable `4.0.0` has not been released) |
 | V3 upgrade baseline | `01005fcded6e22deb12b3edf5c4ded92c46da3b6` |
+| Backend CI | [Run 50465739289](https://github.com/sasanzare/ZinharCMS/actions/runs/50465739289), passed on the candidate source commit |
+| Frontend CI | [Run 50465470566](https://github.com/sasanzare/ZinharCMS/actions/runs/50465470566), passed on parent versioning commit `cd3e7708ac6aeef13db4ebca32cde06b9cb75d95`; the only later change is a backend test fixture |
+| Candidate image/browser rehearsal | [Run 50465739272](https://github.com/sasanzare/ZinharCMS/actions/runs/50465739272), passed on the candidate source commit |
 | Prior image/browser rehearsal | [GitHub Actions run 50457423336](https://github.com/sasanzare/ZinharCMS/actions/runs/50457423336), on pre-versioning source commit `fa8398135ee7f8a9a424808f2daafcf6925015fa` |
 | Application version in manifests | `4.0.0-rc.1` |
 | License | `GPL-3.0-only` |
 
-That earlier run built these local-only production images on `linux/amd64`;
-these IDs describe the pre-versioning baseline, not the RC candidate:
+The RC rehearsal built these production images on `linux/amd64`:
+
+- Backend: `sha256:2488c934b8752c2352e560ebe837466b66ac7ff4b14df9e26b83ed6ff2bce45c` (122,645,984 bytes)
+- Frontend: `sha256:a6f9cc6f7f04e5dd21113d02fd50361430c38bfc7cde18924fc3c354cd773dd7` (49,024,790 bytes)
+
+Neither image was pushed to a registry. These are local image IDs from the
+hosted runner; no image asset is included in the proposed source-only
+prerelease. The earlier, pre-versioning run built these different IDs:
 
 - Backend: `sha256:00a4b2a1f6ec309a446e7e43cf000b40621e0b61896edbc72dc3a226ef133fc4`
 - Frontend: `sha256:2aa1d4d18ab6d860949427bac106871bc39e0b945ac0ce2d1a88c6f239849595`
 
-These image IDs are evidence from that run; no image was pushed to a registry.
-Upstream Docker base images are referenced by version tags rather than immutable
-digests, so future rebuilds may produce different image IDs.
+Upstream Docker base images are referenced by version tags rather than
+immutable digests, so future rebuilds may produce different image IDs.
 
 ## Version and package naming review
 
@@ -71,15 +81,13 @@ secrets from model exchange.
 
 ## Source archive
 
-The companion test `.tar.gz` is assembled from a committed branch tree with
-Git metadata omitted. It excludes `HANDOFF.md` and local environment files.
-Its detached `SHA256SUMS` file is for transfer integrity only; the archive is
-not an official GitHub release asset. GitHub-generated source archives use the
-tracked tree from the tag and are not filtered by this local archive
-procedure. `HANDOFF.md` is tracked, so its committed contents will be included
-in GitHub's generated source archives; review that file for public-release
-suitability before creating the tag. The local, uncommitted handoff change is
-excluded from the candidate commit.
+No separate source archive or downloadable release asset was created for this
+candidate. The earlier local test archive belongs to the pre-versioning
+candidate and is not an RC asset. GitHub-generated source ZIP/tar archives for
+a future tag use all tracked files. `HANDOFF.md` is tracked and will therefore
+be included; review its committed contents for public-release suitability
+before creating the tag. There is no project-provided signature or detached
+checksum for GitHub's generated archives.
 
 ## Rebuild the tested production images and run the disposable install smoke
 
@@ -97,7 +105,7 @@ isolated V3 baseline checkout:
 git clone --branch codex/v4-authoring-workflows --single-branch \
   https://github.com/sasanzare/ZinharCMS.git ZinharCMS-test
 cd ZinharCMS-test
-CANDIDATE_SHA=40_CHARACTER_SHA_FROM_PASSING_RUN
+CANDIDATE_SHA=eb93024625d2dbfd8fb976fd08d45d8ca6903bbd
 git checkout --detach "$CANDIDATE_SHA"
 git clone https://github.com/sasanzare/ZinharCMS.git .staging-v3
 git -C .staging-v3 checkout --detach 01005fcded6e22deb12b3edf5c4ded92c46da3b6
@@ -154,9 +162,9 @@ destructive down migrations as a normal rollback.
 
 ## Deferred gates and concrete blockers
 
-- **Candidate validation:** require the exact RC commit's Backend CI,
-  Frontend CI, and production-image/browser staging run to pass before public
-  prerelease approval. The earlier run above is baseline evidence only.
+- **Publication decision:** the candidate checks above passed, but a separate
+  owner go/no-go is still required before creating the prerelease tag or
+  GitHub Release. The target-host checks remain deferred, not passed.
 - **Target-host checks are deferred by owner direction**, not passed. There is
   no real target server; DNS, production TLS, target CORS/cookie behavior,
   upload recovery, monitoring, and operational ownership remain open for any

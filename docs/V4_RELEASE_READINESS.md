@@ -6,21 +6,39 @@
 
 **Original review baseline:** `codex/v4-authoring-workflows` at `22e630d47a9dc4083326f7bbc8fe09ad5cf79330`
 
-**Tested application code:** `fa8398135ee7f8a9a424808f2daafcf6925015fa`
+**Earlier application-code baseline:** `fa8398135ee7f8a9a424808f2daafcf6925015fa`
 
 **V4 test-candidate packet:** [test release packet](V4_TEST_RELEASE_PACKET.md) ·
 [test release notes](V4_TEST_RELEASE_NOTES.md)
 
 **Production image rehearsal:** 2026-12-16 UTC, branch commit `4bdc02039b9f1cfacd82bf095e2b86c977485b3c` (application source unchanged since the review candidate)
 
-**Disposition:** This branch is being prepared as `4.0.0-rc.1`, a SemVer prerelease candidate. The earlier CI and synthetic evidence below applies to the identified earlier commits; the candidate's own versioned commit must pass Backend CI, Frontend CI, and the production-image/browser rehearsal before a publication decision. This review is not release or deployment approval. Target-host checks remain deferred.
+**Disposition:** Candidate code `eb93024625d2dbfd8fb976fd08d45d8ca6903bbd` for `4.0.0-rc.1` passed Backend CI and the production-image/browser rehearsal. Frontend CI passed on its parent versioning commit `cd3e7708ac6aeef13db4ebca32cde06b9cb75d95`; the only later change is a backend test fixture. This supports review of an isolated prerelease, not publication or deployment approval. Target-host checks remain deferred.
+
+## RC candidate verification
+
+| Gate | Exact result |
+| --- | --- |
+| Backend CI | [Run 50465739289](https://github.com/sasanzare/ZinharCMS/actions/runs/50465739289) passed on `eb93024625d2dbfd8fb976fd08d45d8ca6903bbd`: SemVer/version checks, Rust 1.96 format, Clippy with `-D warnings`, and 124 tests. |
+| Frontend CI | [Run 50465470566](https://github.com/sasanzare/ZinharCMS/actions/runs/50465470566) passed on `cd3e7708ac6aeef13db4ebca32cde06b9cb75d95`: version checks, SemVer tests, clean install, high-severity audit, lint, typecheck, 47 tests, and production build. The only subsequent change was a Rust test fixture; no frontend files changed. |
+| Production image and browser rehearsal | [Run 50465739272](https://github.com/sasanzare/ZinharCMS/actions/runs/50465739272) passed on `eb93024625d2dbfd8fb976fd08d45d8ca6903bbd` using a hosted `ubuntu-24.04` / `linux/amd64` runner. It built backend image `sha256:2488c934b8752c2352e560ebe837466b66ac7ff4b14df9e26b83ed6ff2bce45c` and frontend image `sha256:a6f9cc6f7f04e5dd21113d02fd50361430c38bfc7cde18924fc3c354cd773dd7`. |
+| Fresh install and V3 upgrade | The run applied fresh migrations through 28, then upgraded a synthetic V3 database from migration 26 to 28, preserving the exact published entry and recording its baseline revision. Public delivery returned the same content without revision metadata. |
+| Browser authoring and recovery | Chromium logged in over private HTTPS origins, validated the secure refresh cookie and CORS preflight, created and edited a synthetic draft, reloaded, and verified persistence with no browser console/page errors. The pre-upgrade backup restored at migration 26, and the pinned V3 image served the preserved synthetic entry. |
+
+The image IDs are local to the hosted runner; no registry push or artifact
+publication occurred. Frontend CI is attached to the parent versioning commit
+because the follow-up change is backend-test-only. The candidate still has no
+tag or GitHub Release.
 
 ## Evidence on the candidate
 
+The following matrix summarizes evidence from the earlier v4 readiness
+review. The RC-specific runs and their exact commits are listed above.
+
 | Gate | Result and scope |
 | --- | --- |
-| GitHub CI | Backend CI and Frontend CI passed on the candidate SHA. Backend steps include Rust 1.96 format, Clippy with denied warnings, and all-feature tests. Frontend steps include version consistency, clean install, high-severity audit, lint, typecheck, tests, and production build. |
-| Clean frontend build in this review | On Node 24.22.3/npm 11.19.1, a fresh archive of the candidate passed `npm ci`, 7 test files / 47 tests, lint, typecheck, and Vite production build. Full and production-only `npm audit` both reported zero vulnerabilities for lockfile SHA-256 `0828a4945e832c598bd7f180276f231454fb6ab14dffd3d8ba30dd7f8769be86`. |
+| Earlier GitHub CI | Prior Backend CI and Frontend CI passed on the earlier v4 candidate. Current RC run details and commit SHAs are in the RC verification table above. |
+| Earlier clean frontend build in that review | On Node 24.22.3/npm 11.19.1, a fresh archive of the earlier candidate passed `npm ci`, 7 test files / 47 tests, lint, typecheck, and Vite production build. Full and production-only `npm audit` both reported zero vulnerabilities for lockfile SHA-256 `0828a4945e832c598bd7f180276f231454fb6ab14dffd3d8ba30dd7f8769be86`. |
 | Backend revision features | Prior independent validation reports Rust format, Clippy `-D warnings`, and 124 tests passing. Authenticated synthetic PostgreSQL 16.15 / Redis 7.4.8 tests passed with a non-superuser, `NOBYPASSRLS` application role. Coverage included tenant and role boundaries, pagination, concurrent edits, rollback on failed capture, draft restore, stale-write conflicts, public-delivery privacy, and deletion cascades. These service tests were not rerun in this review. |
 | Upgrade and rollback | Prior independent synthetic rehearsal reports fresh and populated upgrades through migration 0028, backup/restore, publication/history behavior, and rollback/reactivation passing. It also reports the V3.1 first-publish smoke passing twice in disposable Compose projects. No live or customer data was used. |
 | Authoring entry points | Prior independent browser and API checks report page comparison, entry compare/draft restore, and model export/preview/cancel/create passing with synthetic data. English/Persian, keyboard, and mobile checks passed; public delivery remained unchanged. UI and API evidence were separate. |
@@ -85,10 +103,10 @@ If rollback is needed, stop revision writes and restores, return to a compatible
 
 ## Open gates and known limits
 
-- Require the exact `4.0.0-rc.1` candidate commit's Backend CI, Frontend CI,
-  and production-image/browser/upgrade/backup-recovery run before publication.
-  Prior runs in this document cover earlier commits and do not substitute for
-  that candidate-specific result.
+- Backend CI and the production-image/browser/upgrade/backup-recovery rehearsal
+  passed for the exact candidate commit as recorded above. Frontend CI passed
+  on its parent versioning commit; the candidate's only later change was a
+  backend test fixture and did not change frontend files.
 - The candidate is not a stable `4.0.0` release. No tag or GitHub Release is
   created by the preparation work; a separate publication go/no-go remains
   required.
@@ -97,6 +115,9 @@ If rollback is needed, stop revision writes and restores, return to a compatible
 - Revision history begins at upgrade baseline; older payload history cannot be recovered. History is bounded to 50 revisions and 90 days and is excluded from content quotas. Permanent entity deletion cascades to revisions.
 - Model portability intentionally covers only its documented scalar subset; relationships, files, entries, tenant identifiers, and secrets are not transferred.
 
-**Go/no-go:** Automated and synthetic gates reviewed here support continued source-branch review. Source publication, version changes, and deployment remain pending their separate owner decision and any target-specific operational checks.
+**Go/no-go:** Automated and synthetic candidate gates passed for source-branch
+review. A separate owner decision remains before public prerelease publication.
+The version is not a stable release, and production deployment remains
+unapproved with target-host checks deferred.
 
 **References:** [v4 master plan](V4_MASTER_PLAN.md), [content-model portability contract](CONTENT_MODEL_PORTABILITY.md), migrations `0027_v4_entry_revisions.sql` and `0028_v4_entry_revision_restore_source.sql`.

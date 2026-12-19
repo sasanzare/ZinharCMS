@@ -44,6 +44,6 @@ destructive down migration as the routine rollback path.
   monitoring services are not provisioned here.
 - The frontend production build has a large-chunk warning. The pinned npm
   install also reports that the `esbuild` install script is outside its
-  configured allowlist; candidate CI must pass the existing quality gates.
+  configured allowlist; the RC candidate passed Frontend CI with these notices.
 
 ZinharCMS is licensed under `GPL-3.0-only`; see [`../LICENSE`](../LICENSE).
