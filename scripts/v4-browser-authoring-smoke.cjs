@@ -186,10 +186,6 @@ async function main() {
     }, apiOrigin);
     assert.equal(contentTypeResult.status, 200, "the normal authenticated API fixture request failed");
     assert.equal(contentTypeResult.slug, "browser-smoke-article");
-    assert.ok(
-      diagnostics.apiRequests.some((request) => request.method === "OPTIONS"),
-      "the browser did not exercise a CORS preflight",
-    );
 
     await page.goto(cmsOrigin + "/entries", { waitUntil: "domcontentloaded", timeout: 45000 });
     const titleInput = page.getByLabel("Title", { exact: true });
@@ -259,7 +255,6 @@ async function main() {
             sameSite: refreshCookie.sameSite,
           },
           cookieRefreshStatus,
-          corsPreflightCount: diagnostics.apiRequests.filter((request) => request.method === "OPTIONS").length,
           entryMutations: diagnostics.entryMutations,
           reloadFieldsVerified: true,
           browserConsoleErrors: diagnostics.consoleErrors,

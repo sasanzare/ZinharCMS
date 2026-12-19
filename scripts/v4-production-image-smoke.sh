@@ -369,6 +369,14 @@ docker run --rm --init --name "$PLAYWRIGHT_CONTAINER" --network "$NETWORK" \
   --env "ZINHAR_TEST_OWNER_PASSWORD=password123" \
   "$PLAYWRIGHT_IMAGE" node /test/v4-browser-authoring-smoke.cjs
 
+# Chromium sends preflights, but Playwright's page request events omit them; verify the actual gateway response.
+echo "Verifying the authenticated cross-origin model write received a successful CORS preflight"
+CONTENT_TYPE_PREFLIGHT_COUNT="$(docker logs "$TLS_GATEWAY_CONTAINER" 2>&1 \
+  | grep -Fc '"OPTIONS /api/content-types HTTP/1.1" 200 ' || true)"
+test "$CONTENT_TYPE_PREFLIGHT_COUNT" -gt 0 \
+  || fail "TLS gateway did not observe a successful content-type CORS preflight"
+echo "TLS gateway observed ${CONTENT_TYPE_PREFLIGHT_COUNT} successful content-type preflight(s)"
+
 test "$(db_query cms_fresh "SELECT count(*) FROM content_entries e JOIN content_types t ON t.id = e.type_id WHERE t.slug = 'browser-smoke-article' AND e.status = 'draft' AND e.version = 2 AND e.data->>'title' = 'Synthetic browser draft edited' AND e.data->>'body' = 'Synthetic body edited and persisted after reload.'")" = 1 \
   || fail "browser-created draft did not persist the edited content and version"
 echo "Backend database confirms the browser saved a version 2 draft after reload"
