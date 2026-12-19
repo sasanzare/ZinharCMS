@@ -10,7 +10,7 @@ const ownerEmail = process.env.ZINHAR_TEST_OWNER_EMAIL;
 const ownerPassword = process.env.ZINHAR_TEST_OWNER_PASSWORD;
 const initialTitle = "Synthetic browser draft";
 const initialBody = "Synthetic body created through the built frontend over HTTPS.";
-const editedTitle = "Synthetic browser draft edited";
+const editedTitle = "Edited browser draft";
 const editedBody = "Synthetic body edited and persisted after reload.";
 
 const diagnostics = {
