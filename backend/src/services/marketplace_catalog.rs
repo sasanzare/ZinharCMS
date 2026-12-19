@@ -153,7 +153,7 @@ mod tests {
             "permissions": ["page.read"],
             "compatibility": {
                 "min_zinhar_version": "2.0.0",
-                "max_zinhar_version": "3.0.0",
+                "max_zinhar_version": "4.0.0",
                 "required_plan": required_plan
             },
             "entry_points": { "components": "components/index.json" },
