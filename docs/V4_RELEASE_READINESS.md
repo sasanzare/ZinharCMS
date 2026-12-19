@@ -1,8 +1,15 @@
 # ZinharCMS v4 release-readiness review
 
-**Reviewed:** 2026-12-14 UTC
+**Initial review:** 2026-12-14 UTC
 
-**Candidate:** `codex/v4-authoring-workflows` at `22e630d47a9dc4083326f7bbc8fe09ad5cf79330`
+**Browser/image follow-up:** 2026-12-19 UTC
+
+**Original review baseline:** `codex/v4-authoring-workflows` at `22e630d47a9dc4083326f7bbc8fe09ad5cf79330`
+
+**Tested application code:** `fa8398135ee7f8a9a424808f2daafcf6925015fa`
+
+**V4 test-candidate packet:** [test release packet](V4_TEST_RELEASE_PACKET.md) ·
+[test release notes](V4_TEST_RELEASE_NOTES.md)
 
 **Production image rehearsal:** 2026-12-16 UTC, branch commit `4bdc02039b9f1cfacd82bf095e2b86c977485b3c` (application source unchanged since the review candidate)
 
